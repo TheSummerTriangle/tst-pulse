@@ -64,6 +64,12 @@ try:
         controller.savePreferences(theme, 7, False)
         app.processEvents()
         assert controller.themeName == theme and controller.retentionDays == 7 and not controller.notifications
+    assert controller.dashboardTitle == "Full"
+    for title in ("Compact", "Hidden"):
+        controller.setDashboardTitle(title)
+        app.processEvents()
+        assert controller.dashboardTitle == storage.read(engine.config)["dashboard_title"] == title
+        assert window.title() == "TST Pulse" and not window.flags() & Qt.FramelessWindowHint
     controller.togglePinned()
     assert window.flags() & Qt.WindowStaysOnTopHint
 finally:

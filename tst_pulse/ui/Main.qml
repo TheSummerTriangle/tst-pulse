@@ -39,6 +39,7 @@ ApplicationWindow {
     readonly property color overlay: pulse.colors.overlay
     readonly property color blue: pulse.colors.blue
     readonly property bool compact: width < 405
+    readonly property bool fullHeading: pulse.dashboardTitle === "Full"
 
     component ActionButton: Button {
         id: control
@@ -72,7 +73,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     header: Rectangle {
-        height: window.compact ? 64 : 75
+        height: window.fullHeading ? (window.compact ? 64 : 75) : 43
         color: window.mantle
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.border }
         RowLayout {
@@ -81,6 +82,7 @@ ApplicationWindow {
             anchors.rightMargin: window.compact ? 14 : 20
             spacing: window.compact ? 6 : 10
             Image {
+                visible: window.fullHeading
                 source: "tst-pulse.svg"
                 sourceSize.width: 96
                 sourceSize.height: 96
@@ -91,11 +93,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 4
                 Text {
+                    visible: pulse.dashboardTitle !== "Hidden"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: "TST Pulse"
                     color: window.ink
-                    font.pixelSize: window.compact ? 20 : 25
+                    font.pixelSize: window.fullHeading ? (window.compact ? 20 : 25) : 15
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.7
                 }
@@ -533,6 +536,22 @@ ApplicationWindow {
                     }
                 }
                 ColumnLayout {
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Dashboard title"
+                            color: window.ink
+                            wrapMode: Text.Wrap
+                        }
+                        ComboBox {
+                            model: ["Full", "Compact", "Hidden"]
+                            currentIndex: model.indexOf(pulse.dashboardTitle)
+                            enabled: !pulse.demo
+                            Accessible.name: "Dashboard title"
+                            onActivated: pulse.setDashboardTitle(currentText)
+                        }
+                    }
                     Repeater {
                         model: [
                             ["Privacy mode", "privacy"], ["Pause monitoring", "paused"],

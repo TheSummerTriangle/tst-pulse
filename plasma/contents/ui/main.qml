@@ -4,20 +4,30 @@ import QtCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as Support
+import "Appearance.js" as Appearance
 
 PlasmoidItem {
     id: root
     property var readings: []
-    property var colors: ({})
+    property var payload: ({})
     property bool paused: false
     property string error: ""
+    readonly property var appearance: {
+        const values = Appearance.preset("Minimal")
+        for (const key of Object.keys(values))
+            values[key] = Plasmoid.configuration[key] ?? values[key]
+        return values
+    }
+    readonly property string theme: Appearance.themes[Plasmoid.configuration.widgetTheme] || ""
+    readonly property var colors: payload.palettes?.[theme] || payload.colors || ({})
     readonly property bool panel: Plasmoid.formFactor === PlasmaCore.Types.Horizontal
                                  || Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property string executable: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString()
                                          .replace(/^file:\/\//, "") + "/.local/bin/tst-pulse"
     readonly property string command: "'" + decodeURIComponent(executable).replace(/'/g, "'\\''")
                                        + "' --widget" + (Plasmoid.configuration.demo ? " --demo" : "")
-    onCommandChanged: { readings = []; error = "" }
+    onCommandChanged: { readings = []; payload = ({}); paused = false; error = "" }
+    Plasmoid.backgroundHints: panel ? PlasmaCore.Types.DefaultBackground : PlasmaCore.Types.NoBackground
     preferredRepresentation: panel ? compactRepresentation : fullRepresentation
     Support.DataSource {
         engine: "executable"
@@ -30,7 +40,7 @@ PlasmoidItem {
                 const payload = JSON.parse(data.stdout)
                 root.readings = payload.providers
                 root.paused = payload.paused
-                root.colors = payload.colors
+                root.payload = payload
                 root.error = ""
             } catch (err) {
                 root.readings = []
@@ -51,7 +61,8 @@ PlasmoidItem {
             id: indicators
             anchors.centerIn: parent
             spacing: 5
-            Text { text: "✦"; color: "#89b4fa"; font.pixelSize: 14 }
+            opacity: root.appearance.widgetOpacity / 100
+            Text { text: "✦"; color: root.colors.blue || "#89b4fa"; font.pixelSize: 14 }
             Repeater {
                 model: root.readings
                 Text {
@@ -60,7 +71,7 @@ PlasmoidItem {
                           (modelData.health === "Available" ? "✓" :
                            modelData.health === "Exhausted" ? "!" :
                            modelData.health === "Reset soon" ? "↻" : "·")
-                    color: modelData.accent
+                    color: root.colors[modelData.accent_tone] || modelData.accent
                     font.pixelSize: 11
                     Accessible.name: modelData.name + " " + modelData.health
                 }
@@ -69,14 +80,18 @@ PlasmoidItem {
         TapHandler { onTapped: root.expanded = !root.expanded }
     }
     fullRepresentation: PulseMeters {
-        Layout.minimumWidth: 325
-        Layout.minimumHeight: 390
-        Layout.preferredWidth: 380
-        Layout.preferredHeight: 500
+        Layout.minimumWidth: 248
+        Layout.minimumHeight: Math.max(120, Math.min(380, contentHeight))
+        Layout.preferredWidth: 340
+        Layout.preferredHeight: Math.max(320, Math.min(500, contentHeight))
         providers: root.readings
         colors: root.colors
+        appearance: root.appearance
+        panel: root.panel
         demo: Plasmoid.configuration.demo
         paused: root.paused
         errorText: root.error
+        recommendation: root.payload.recommendation || ""
+        updated: root.payload.updated || ""
     }
 }

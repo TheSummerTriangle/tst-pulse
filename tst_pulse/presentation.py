@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 import tempfile
 
-from .providers import identity
-from .theme import palette
+from .model import latest_update
+from .providers import definition, identity
+from .theme import PALETTES, palette
 
 
 def export(engine, *, diagnostics=False):
@@ -17,13 +18,22 @@ def export(engine, *, diagnostics=False):
             for view in views
         ]}
     fields = ("name", "used", "remaining", "display", "reset_at", "countdown", "color", "fill", "freshness", "estimate")
-    return {"demo": engine.demo, "colors": palette(engine.settings), "paused": bool(engine.settings.get("paused")), "providers": [
-        {"name": view["name"], "health": view["health"], "freshness": view["freshness"], "accent": view["accent"],
-         "note": " · ".join(view["unavailable_metrics"]),
-         "rows": [{key: row[key] for key in fields if key in row}
-                  for row in view["windows"] + view["metrics"]]}
-        for view in views
-    ]}
+    colors = palette(engine.settings)
+    tones = {color: tone for tone, color in colors.items()}
+    return {
+        "demo": engine.demo, "colors": colors, "palettes": PALETTES,
+        "paused": bool(engine.settings.get("paused")),
+        "updated": "12:00 UTC" if engine.demo else latest_update(views),
+        "recommendation": engine.recommendation(views),
+        "providers": [
+            {"name": view["name"], "health": view["health"], "freshness": view["freshness"],
+             "accent": view["accent"], "accent_tone": definition(view["id"]).accent, "price": view["price"],
+             "note": " · ".join(view["unavailable_metrics"]),
+             "rows": [{key: row[key] for key in fields if key in row} | {"tone": tones[row["color"]]}
+                      for row in view["windows"] + view["metrics"]]}
+            for view in views
+        ],
+    }
 
 
 def autostart_path():

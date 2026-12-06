@@ -1,10 +1,7 @@
-# TST Pulse 1.0.0
+# TST Pulse 1.0.1
 
-TST Pulse brings AI usage, resets, and spending into one view on Linux. Use the desktop app, terminal dashboard, or optional KDE Plasma 6 widget.
+The Plasma 6 desktop widget now shows compact Catppuccin provider cards on a transparent desktop surface. Open **TST Pulse Settings → Appearance** to switch between Minimal, Glass, Floating, and Classic, adjust opacity and sizing, or choose which details to show. The desktop app now offers Full, Compact, and Hidden dashboard headings under **Settings → Display**.
 
-- Live subscription readings for Codex and OpenCode Go. Claude Code snapshots are entered manually.
-- Optional, fixture-tested OpenRouter, GitHub Copilot, and DeepSeek adapters. Local Inference reads local aggregate counters.
-- Local history, usage estimates, quota notifications, account aliases, and four Catppuccin themes.
-- Privacy mode hides plan labels and aliases. Presentation mode uses synthetic data.
+Download the Linux installation archive and run `./install.sh` from the extracted directory. The optional Plasma package installs independently with its own `./install.sh`. Upgrades retain local settings and history. The public build continues to accept manual Claude Code usage snapshots. Use `SHA256SUMS` to verify downloads.
 
-Download the Linux installation archive and run `./install.sh` from the extracted directory. The optional Plasma package installs independently with `./install.sh` from its own extracted directory. Use the SHA-256 file to verify downloads. See the README for dependency and provider details.
+See the [README](https://github.com/TheSummerTriangle/tst-pulse/blob/v1.0.1/README.md#optional-plasma-widget) for synthetic screenshots of every preset on light and dark wallpapers.

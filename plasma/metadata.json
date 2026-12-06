@@ -5,7 +5,7 @@
     "Description": "Local AI usage at a glance",
     "Icon": "tst-pulse",
     "Category": "System Information",
-    "Version": "1.0.0",
+    "Version": "1.0.1",
     "License": "MIT"
   },
   "KPackageStructure": "Plasma/Applet",

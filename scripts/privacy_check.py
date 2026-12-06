@@ -145,6 +145,8 @@ class Audit:
                 if entry.isdir():
                     continue
                 relative = "/".join(path.parts[1:]) if len(path.parts) > 1 and path.parts[0].startswith("tst-pulse-") else name
+                if path.parts[0].startswith("tst-pulse-plasma-"):
+                    relative = "plasma/" + relative
                 if relative not in tracked:
                     self.flag("Archive", name, "file outside tracked release inputs")
                 self.check_path("Archive", relative)

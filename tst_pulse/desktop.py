@@ -19,6 +19,7 @@ from .presentation import autostart_path, set_autostart
 from .theme import PALETTES, palette
 
 UI = Path(__file__).parent / "ui"
+DASHBOARD_TITLES = ("Full", "Compact", "Hidden")
 
 
 class Controller(QObject):
@@ -88,6 +89,21 @@ class Controller(QObject):
     @Property(str, notify=settingsChanged)
     def themeName(self):
         return next(name for name, colors in PALETTES.items() if colors == self.current_theme)
+
+    @Property(str, notify=settingsChanged)
+    def dashboardTitle(self):
+        mode = self.engine.settings.get("dashboard_title")
+        return mode if mode in DASHBOARD_TITLES else "Full"
+
+    @Slot(str)
+    def setDashboardTitle(self, mode):
+        if self.demo or mode not in DASHBOARD_TITLES:
+            return
+        try:
+            self.engine.configure(dashboard_title=mode)
+        except OSError:
+            self.set_notice("Could not save dashboard title preference")
+        self.sync_settings()
 
     @Property(int, notify=settingsChanged)
     def retentionDays(self):

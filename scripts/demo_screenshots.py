@@ -54,27 +54,77 @@ def main():
     controller.window = window
     window.show()
 
+    app.setFont(QFont("Noto Sans", 10))
     widget = QQmlApplicationEngine()
-    widget.rootContext().setContextProperty("demoProviders", export(engine)["providers"])
+    widget.rootContext().setContextProperty("demoData", export(engine))
     widget.loadData(b"""
         import QtQuick
         import QtQuick.Window
+        import "Appearance.js" as Appearance
         Window {
-            visible: true; width: 380; height: 455; color: "#1e1e2e"
-            PulseMeters { anchors.fill: parent; demo: true; providers: demoProviders }
+            id: preview
+            property string preset: "Minimal"
+            property bool light: false
+            visible: true
+            width: 360
+            height: meters.contentHeight + 44
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: preview.light ? "#dce4ec" : "#141b2e" }
+                    GradientStop { position: 1; color: preview.light ? "#f1e3dd" : "#363354" }
+                }
+            }
+            PulseMeters {
+                id: meters
+                anchors.fill: parent
+                anchors.margins: 22
+                appearance: Appearance.preset(preview.preset)
+                colors: demoData.palettes[preview.light ? "Latte" : "Mocha"]
+                demo: true
+                providers: demoData.providers
+            }
         }
     """, QUrl.fromLocalFile(str(ROOT / "plasma/contents/ui/Preview.qml")))
     if not widget.rootObjects():
         return 1
 
-    def capture():
-        ok = True
-        for target, filename in ((window, "desktop-demo.png"), (widget.rootObjects()[0], "widget-demo.png")):
-            image = target.grabWindow() if isinstance(target, QQuickWindow) else target.screen().grabWindow(target.winId())
-            ok &= not image.isNull() and image.save(str(docs / filename))
-        app.exit(0 if ok else 1)
+    preview = widget.rootObjects()[0]
+    captures = iter((preset, light) for preset in ("Minimal", "Glass", "Floating", "Classic")
+                    for light in (False, True))
 
-    QTimer.singleShot(350, capture)
+    def save_image(target, filename):
+        image = target.grabWindow() if isinstance(target, QQuickWindow) else target.screen().grabWindow(target.winId())
+        return image.save(str(docs / filename))
+
+    def capture_widget():
+        try:
+            preset, light = next(captures)
+        except StopIteration:
+            app.exit(0)
+            return
+        preview.setProperty("preset", preset)
+        preview.setProperty("light", light)
+        filename = f"widget-{preset.lower()}-{'light' if light else 'dark'}.png"
+        if preset == "Minimal" and not light:
+            filename = "widget-demo.png"
+
+        def save():
+            if save_image(preview, filename):
+                capture_widget()
+            else:
+                app.exit(1)
+
+        QTimer.singleShot(80, save)
+
+    def capture():
+        if save_image(window, "desktop-demo.png"):
+            capture_widget()
+        else:
+            app.exit(1)
+
+    QTimer.singleShot(250, capture)
     return app.exec()
 
 
