@@ -1,0 +1,124 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+from tst_pulse.engine import Engine
+from tst_pulse.presentation import export
+from tst_pulse.theme import PALETTES
+
+
+class AppearanceTests(unittest.TestCase):
+    def test_widget_export_keeps_readings_and_supplies_theme_roles(self):
+        engine = Engine(demo=True)
+        self.addCleanup(engine.close)
+        views = engine.views(forecasts=False)
+        widget = export(engine)
+        self.assertEqual(widget["palettes"], PALETTES)
+        self.assertEqual(widget["recommendation"], engine.recommendation(views))
+        for card, view in zip(widget["providers"], views, strict=True):
+            self.assertEqual(card["price"], view["price"])
+            self.assertEqual(widget["colors"][card["accent_tone"]], view["accent"])
+            for row, original in zip(card["rows"], view["windows"] + view["metrics"], strict=True):
+                self.assertEqual(row["display"], original["display"])
+                self.assertEqual(row["countdown"], original["countdown"])
+                self.assertEqual(widget["colors"][row["tone"]], original["color"])
+        diagnostics = export(engine, diagnostics=True)
+        self.assertEqual(set(diagnostics), {"version", "providers"})
+
+    def test_qml_defaults_presets_and_independent_opacity(self):
+        env = os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"}
+        result = subprocess.run([sys.executable, "-c", SCENARIO], env=env,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+SCENARIO = """
+from pathlib import Path
+import re
+from xml.etree import ElementTree
+
+from PySide6.QtCore import QEventLoop, QObject, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtQml import QQmlComponent
+from PySide6.QtQuick import QQuickView
+
+from tst_pulse.engine import Engine
+from tst_pulse.presentation import export
+
+directory = Path("plasma/contents")
+xml = ElementTree.parse(directory / "config/main.xml")
+entries = xml.find(".//{*}group[@name='Appearance']").findall("{*}entry")
+defaults = {}
+for entry in entries:
+    value = entry.findtext("{*}default")
+    defaults[entry.attrib["name"]] = value == "true" if entry.attrib["type"] == "Bool" else int(value)
+aliases = re.findall(r"property alias cfg_(\\w+):", (directory / "ui/configAppearance.qml").read_text())
+assert set(aliases) == defaults.keys()
+
+def wait(milliseconds):
+    loop = QEventLoop()
+    QTimer.singleShot(milliseconds, loop.quit)
+    loop.exec()
+
+app = QGuiApplication([])
+view = QQuickView()
+view.setColor(QColor("#526480"))
+view.engine().rootContext().setContextProperty("demoData", export(Engine(demo=True)))
+component = QQmlComponent(view.engine())
+component.setData(b'''
+    import QtQuick
+    import "Appearance.js" as Appearance
+    PulseMeters {
+        width: 340
+        height: 390
+        property string presetName: "Minimal"
+        property int overall: 100
+        property int defaultTheme: Appearance.defaultTheme
+        appearance: Object.assign(Appearance.preset(presetName), {widgetOpacity: overall})
+        providers: demoData.providers
+        colors: demoData.colors
+        demo: true
+    }
+''', QUrl.fromLocalFile(str((directory / "ui/Test.qml").resolve())))
+pane = component.create()
+assert pane is not None, component.errors()
+view.setContent(component.url(), component, pane)
+view.show()
+wait(70)
+assert pane.property("appearance").toVariant() | {"widgetTheme": pane.property("defaultTheme")} == defaults
+assert not pane.findChild(QObject, "outerSurface").property("visible")
+
+def frame(preset, opacity=100):
+    pane.setProperty("presetName", preset)
+    pane.setProperty("overall", opacity)
+    wait(45)
+    return view.grabWindow()
+
+minimal = frame("Minimal")
+assert minimal.pixelColor(250, 40) != view.color(), "card background"
+floating = frame("Floating")
+assert floating.pixelColor(250, 40) == view.color(), "transparent card"
+# A fully covered pixel inside the first green usage bar stays the same at either card opacity.
+def green_pixel(image):
+    for y in range(35, 85):
+        for x in range(150, 235):
+            if image.pixelColor(x, y).name() == "#a6e3a1":
+                return x, y
+    raise AssertionError("usage bar missing")
+
+point = green_pixel(minimal)
+assert floating.pixelColor(*point) == minimal.pixelColor(*point)
+dimmed = frame("Floating", 50)
+assert dimmed.pixelColor(*point) not in (floating.pixelColor(*point), view.color())
+for name, fill, border, title in (("Glass", 38, True, 0), ("Classic", 90, False, 1)):
+    frame(name)
+    appearance = pane.property("appearance").toVariant()
+    assert (appearance["cardOpacity"], appearance["cardBorders"], appearance["titleMode"]) == (fill, border, title)
+    assert pane.property("contentHeight") <= pane.height(), name
+for width in (248, 640):
+    pane.setWidth(width)
+    frame("Minimal")
+    assert pane.property("contentHeight") <= pane.height(), width
+"""

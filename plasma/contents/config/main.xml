@@ -4,4 +4,23 @@
   <group name="General">
     <entry name="demo" type="Bool"><default>false</default></entry>
   </group>
+  <group name="Appearance">
+    <entry name="widgetOpacity" type="Int"><default>100</default><min>10</min><max>100</max></entry>
+    <entry name="cardOpacity" type="Int"><default>65</default><min>0</min><max>100</max></entry>
+    <entry name="outerOpacity" type="Int"><default>0</default><min>0</min><max>100</max></entry>
+    <entry name="outerBorder" type="Bool"><default>false</default></entry>
+    <entry name="cardBorders" type="Bool"><default>false</default></entry>
+    <entry name="cardRadius" type="Int"><default>12</default><min>0</min><max>24</max></entry>
+    <entry name="cardSpacing" type="Int"><default>8</default><min>0</min><max>20</max></entry>
+    <entry name="cardPadding" type="Int"><default>8</default><min>0</min><max>24</max></entry>
+    <entry name="textScale" type="Int"><default>100</default><min>75</min><max>150</max></entry>
+    <entry name="barThickness" type="Int"><default>4</default><min>2</min><max>8</max></entry>
+    <entry name="titleMode" type="Int"><default>0</default><min>0</min><max>2</max></entry>
+    <entry name="showStatus" type="Bool"><default>true</default></entry>
+    <entry name="showCountdowns" type="Bool"><default>true</default></entry>
+    <entry name="showPrices" type="Bool"><default>false</default></entry>
+    <entry name="showRecommendation" type="Bool"><default>false</default></entry>
+    <entry name="showUpdated" type="Bool"><default>false</default></entry>
+    <entry name="widgetTheme" type="Int"><default>0</default><min>0</min><max>4</max></entry>
+  </group>
 </kcfg>

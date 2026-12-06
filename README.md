@@ -30,7 +30,7 @@ Run `./uninstall.sh` or the installed uninstall script after closing the app. Us
 | `tst-pulse --theme Latte` | Save a theme. Mocha is the default, with Macchiato, Frappé, and Latte available |
 | `tst-pulse --demo` | Show deterministic synthetic values. Works with desktop, `--tui`, `--once`, and `--json` |
 
-On desktop, **Pin** keeps the window above others. Closing it hides it to the tray when available. On KDE with XWayland, TST Pulse can restore absolute window position. Native Wayland placement follows the compositor.
+On desktop, **Pin** keeps the window above others. Closing it hides it to the tray when available. On KDE with XWayland, TST Pulse can restore absolute window position. Native Wayland placement follows the compositor. In **Settings → Display → Dashboard title**, choose Full, Compact, or Hidden for the heading inside the app. The operating system supplies the window title and controls.
 
 ## Providers
 
@@ -68,6 +68,17 @@ The native reader remains available for explicitly opted-in private installation
 ### Optional Plasma widget
 
 Run `./plasma/install.sh` and add **TST Pulse** through Plasma's widget picker. In a panel it shows provider indicators. Open it to see all reported windows, or place it on the desktop for the full view. The widget reads the cache through `tst-pulse --widget`. Keep the application in the tray if you want automatic refreshes. The widget has its own synthetic mode and does not poll providers or access credentials. Run `./plasma/install.sh --remove` to remove only this widget.
+
+Open **TST Pulse Settings → Appearance** for presets, opacity, borders, text and meter sizes, visibility controls, and Catppuccin themes. Changes take effect when you click **Apply** or **OK**. **Reset Appearance Defaults** restores Minimal and follows the app's theme.
+
+| Preset | Dark wallpaper (Mocha) | Light wallpaper (Latte) |
+| --- | --- | --- |
+| Minimal · 65% cards, title hidden | [Screenshot](docs/widget-demo.png) | [Screenshot](docs/widget-minimal-light.png) |
+| Glass · 38% cards, subtle borders | [Screenshot](docs/widget-glass-dark.png) | [Screenshot](docs/widget-glass-light.png) |
+| Floating · 0% cards, text and meters | [Screenshot](docs/widget-floating-dark.png) | [Screenshot](docs/widget-floating-light.png) |
+| Classic · 90% cards, compact title | [Screenshot](docs/widget-classic-dark.png) | [Screenshot](docs/widget-classic-light.png) |
+
+All screenshots use synthetic readings. All four presets leave the desktop surface transparent.
 
 ## History and costs
 
