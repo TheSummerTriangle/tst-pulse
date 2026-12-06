@@ -13,7 +13,7 @@ state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
 [[ $config_home = /* ]] || config_home="$HOME/.config"
 [[ $cache_home = /* ]] || cache_home="$HOME/.cache"
 [[ $state_home = /* ]] || state_home="$HOME/.local/state"
-rm -f -- "$HOME/.local/bin/tst-pulse" "$data_home/applications/tst-pulse.desktop" \
+rm -f -- "$config_home/autostart/tst-pulse.desktop" "$HOME/.local/bin/tst-pulse" "$data_home/applications/tst-pulse.desktop" \
     "$data_home/icons/hicolor/scalable/apps/tst-pulse.svg"
 rm -rf -- "$data_home/tst-pulse"
 if [[ ${1:-} == --purge ]]; then

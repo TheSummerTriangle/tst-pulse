@@ -6,6 +6,8 @@ tst_pulse/codex.py
 tst_pulse/desktop.py
 tst_pulse/engine.py
 tst_pulse/history.py
+tst_pulse/intelligence.py
+tst_pulse/presentation.py
 tst_pulse/http.py
 tst_pulse/model.py
 tst_pulse/opencode.py
@@ -25,3 +27,4 @@ SECURITY.md
 CONTRIBUTING.md
 docs/desktop-demo.png
 docs/terminal-demo.svg
+docs/widget-demo.png

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0-rc.1
+
+- Added quota-aware recommendations, conservative forecasts, account aliases, DeepSeek balances, and first-launch provider selection.
+- Added desktop and terminal presentation controls, local-only diagnostics, snapshots and cache management.
+- Added an optional cache-only Plasma 6 widget, atomic runtime activation, local rollback and Linux CI tests.
+- Defaulted distribution builds to manual Claude snapshots. Kept native reads as an explicit private opt-in.
+
 ## 0.2.0
 
 - Added an ordered provider catalog with separate subscription, billing, credit, and local counters.

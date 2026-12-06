@@ -21,7 +21,7 @@ class Usage:
     reset_at: float | None
 
 
-UNITS = ("usd", "credits", "tokens", "requests")
+UNITS = ("usd", "cny", "credits", "tokens", "requests")
 METRIC_KINDS = ("spend", "balance", "budget", "count")
 
 
@@ -39,6 +39,7 @@ class Snapshot:
     windows: list[Usage]
     account: str | None = None
     metrics: tuple[Metric, ...] = ()
+    available: bool | None = None
 
 
 def amount(value):
@@ -52,6 +53,8 @@ def metric_text(value, unit):
         return "—"
     if unit == "usd":
         return f"${value:,.2f}" if value >= 0.01 or value == 0 else "<$0.01"
+    if unit == "cny":
+        return f"¥{value:,.2f}"
     suffix = {"tokens": "tok", "requests": "req", "credits": "cr"}[unit]
     return f"{value:,.2f}".rstrip("0").rstrip(".") + " " + suffix
 

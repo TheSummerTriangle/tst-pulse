@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS thresholds (
 CREATE TABLE IF NOT EXISTS notices (
     id INTEGER PRIMARY KEY, provider TEXT, name TEXT, event TEXT, sampled REAL
 );
+CREATE TABLE IF NOT EXISTS forecast_samples (
+    provider TEXT, name TEXT, bucket INTEGER, sampled REAL, value REAL, reset_at REAL,
+    PRIMARY KEY (provider, name, bucket)
+);
 CREATE INDEX IF NOT EXISTS samples_time ON samples(sampled);
 """
 
@@ -48,7 +52,7 @@ class History:
         db = sqlite3.connect(self.path, timeout=2)
         try:
             db.execute("PRAGMA secure_delete = ON")
-            if create:
+            if create or not db.execute("SELECT 1 FROM sqlite_master WHERE name='forecast_samples'").fetchone():
                 db.executescript(SCHEMA)
             with db:
                 yield db
@@ -64,6 +68,9 @@ class History:
                     continue
                 if days:
                     self.sample(db, key, row.name, "percent", sampled, row.used)
+                    if row.reset_at:
+                        db.execute("INSERT OR REPLACE INTO forecast_samples VALUES (?,?,?,?,?,?)",
+                                   (key, row.name, int(sampled // 300), sampled, row.used, row.reset_at))
                 if alerts:
                     self.observe(db, key, row.name, sampled, row.used, row.reset_at)
             if days:
@@ -71,6 +78,7 @@ class History:
                     if row.value is not None:
                         self.sample(db, key, row.name, row.unit, sampled, row.value)
                 db.execute("DELETE FROM samples WHERE sampled < ?", (sampled - days * 86400,))
+            db.execute("DELETE FROM forecast_samples WHERE sampled < ?", (sampled - 7200,))
             db.execute("DELETE FROM notices WHERE sampled < ?", (sampled - 86400,))
 
     @staticmethod
@@ -116,6 +124,7 @@ class History:
         with self.connection() as db:
             if db is not None:
                 db.execute("DELETE FROM samples")
+                db.execute("DELETE FROM forecast_samples")
 
     def take_notices(self, enabled, now=None):
         if not self.path.is_file():
@@ -127,6 +136,18 @@ class History:
             if records:
                 db.execute("DELETE FROM notices")
         return [(key, name, event) for key, name, event, sampled in records if key in enabled and now - sampled < 86400]
+
+    def forecast_points(self, key, now):
+        with self.connection() as db:
+            if db is None:
+                return {}
+            rows = db.execute("""SELECT name,sampled,value,reset_at FROM forecast_samples
+                               WHERE provider=? AND sampled BETWEEN ? AND ? ORDER BY sampled""",
+                              (key, now - 5400, now))
+            result = {}
+            for name, sampled, value, reset in rows:
+                result.setdefault(name, []).append((sampled, value, reset))
+            return result
 
     def series(self, key, days, now=None):
         now = time.time() if now is None else now

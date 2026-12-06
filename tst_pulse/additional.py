@@ -1,5 +1,6 @@
 """Documented billing endpoints and an opt-in local aggregate source."""
 from datetime import datetime, timezone
+import time
 import re
 
 from . import http, storage
@@ -19,7 +20,7 @@ def payload_data(payload):
 
 
 def openrouter(_settings):
-    key = http.authorized_key("OPENROUTER_API_KEY")
+    key = http.authorized_key("OPENROUTER_API_KEY", _settings)
     data = payload_data(http.get(OPENROUTER_KEY, key, "OpenRouter"))
     return Snapshot([], metrics=(
         Metric("Monthly key usage", amount(data.get("usage_monthly")), "usd", "spend"),
@@ -28,7 +29,7 @@ def openrouter(_settings):
 
 
 def openrouter_credits(_settings):
-    key = http.authorized_key("OPENROUTER_MANAGEMENT_KEY")
+    key = http.authorized_key("OPENROUTER_MANAGEMENT_KEY", _settings)
     data = payload_data(http.get(OPENROUTER_CREDITS, key, "OpenRouter credits"))
     purchased, used = amount(data.get("total_credits")), amount(data.get("total_usage"))
     balance = max(0, purchased - used) if purchased is not None and used is not None else None
@@ -57,7 +58,7 @@ def copilot_metrics(payload, *, report="ai_credit"):
 
 
 def copilot(settings):
-    key = http.authorized_key("TST_PULSE_COPILOT_TOKEN")
+    key = http.authorized_key("TST_PULSE_COPILOT_TOKEN", settings)
     report = "premium_request" if settings.get("copilot_report") == "premium" else "ai_credit"
     user = http.get(f"{GITHUB}/user", key, "GitHub", headers=GITHUB_HEADERS, size=32768)
     login = user.get("login")
@@ -77,15 +78,36 @@ def local_usage_path():
 
 def local_usage(_settings):
     try:
-        data = storage.read_bounded(local_usage_path(), 4096)
+        path = local_usage_path()
+        data = storage.read_bounded(path, 4096)
+        age = time.time() - path.stat().st_mtime
         if not isinstance(data, dict):
             raise ValueError
     except FileNotFoundError:
         raise ProviderError("not_configured", "Add your aggregate counters to the local-usage.json state file.") from None
     except (OSError, ValueError):
         raise ProviderError("parse_error", "The local usage file could not be read.") from None
-    return Snapshot([], metrics=(
+    return Snapshot([], available=data.get("available") is True and 0 <= age <= 600, metrics=(
         Metric("Input tokens", amount(data.get("input_tokens")), "tokens", "count"),
         Metric("Output tokens", amount(data.get("output_tokens")), "tokens", "count"),
         Metric("Requests", amount(data.get("requests")), "requests", "count"),
     ))
+
+
+def deepseek(_settings):
+    key = http.authorized_key("DEEPSEEK_API_KEY", _settings)
+    data = http.get("https://api.deepseek.com/user/balance", key, "DeepSeek")
+    balances = data.get("balance_infos")
+    if not isinstance(balances, list) or type(data.get("is_available")) is not bool:
+        raise ProviderError("parse_error", "DeepSeek returned an invalid balance report.")
+    metrics = []
+    for row in balances:
+        if not isinstance(row, dict) or row.get("currency") not in ("USD", "CNY"):
+            continue
+        try:
+            value = amount(float(row["total_balance"]))
+        except (ValueError, TypeError, KeyError):
+            value = None
+        currency = row["currency"]
+        metrics.append(Metric(f"Balance · {currency}", value, currency.lower(), "balance"))
+    return Snapshot([], metrics=tuple(metrics), available=data["is_available"])

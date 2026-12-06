@@ -14,7 +14,8 @@ from .engine import subscription_total
 from .history import retention
 from .model import ProviderError, label, latest_update, metric_text
 from .process import executable
-from .providers import PROVIDERS, configured
+from .providers import PROVIDERS, configured, definition, valid_id
+from .presentation import autostart_path, set_autostart
 from .theme import PALETTES, palette
 
 UI = Path(__file__).parent / "ui"
@@ -33,6 +34,8 @@ class Controller(QObject):
         self.message = ""
         self.on_top = bool(engine.settings.get("pinned", False))
         self.window = None
+        self.first_run = (not engine.demo and not engine.config.exists()
+                          and not any(engine.root.glob("*.json")))
         self.tray = None
         self.next_notice = 0
         self.last_history_error = ""
@@ -103,18 +106,22 @@ class Controller(QObject):
         prices = self.engine.settings.get("prices")
         prices = prices if isinstance(prices, dict) else {}
         rows = []
-        for key, provider in PROVIDERS.items():
+        for key in dict.fromkeys((*PROVIDERS, *order)):
+            provider = definition(key)
             available = provider.transport
+            detected = False
             if provider.cli:
                 try:
                     _, location = executable(provider.cli, self.engine.settings)
                     available += " · " + location
+                    detected = True
                 except ProviderError:
                     available += f" · {provider.cli} unavailable"
             price = prices.get(key)
             if type(price) not in (float, int) or not 0 <= price <= 9999:
                 price = provider.price
-            rows.append({"id": key, "name": provider.name, "enabled": enabled.get(key, False),
+            rows.append({"id": key, "name": provider.name + (f" · {key.partition(':')[2]}" if ":" in key and not self.engine.settings.get("privacy") else ""),
+                         "detected": detected, "kind": provider.kind, "enabled": enabled.get(key, False),
                          "added": key in order, "index": order.get(key, len(order)), "price": price,
                          "auth": provider.authentication, "transport": available,
                          "verification": provider.verification})
@@ -126,7 +133,8 @@ class Controller(QObject):
 
     def tick(self):
         previous = self.engine.settings
-        self.engine.refresh()
+        if not self.first_run:
+            self.engine.refresh()
         if previous is not self.engine.settings:
             self.sync_settings()
         self.deliver_notices()
@@ -138,7 +146,7 @@ class Controller(QObject):
 
     def deliver_notices(self):
         now = time.monotonic()
-        if self.tray is None or not self.notifications or now < self.next_notice:
+        if self.tray is None or self.options["paused"] or not self.notifications or now < self.next_notice:
             return
         self.next_notice = now + 10
         try:
@@ -150,7 +158,7 @@ class Controller(QObject):
             labels = {}
             for key, name, event in rows:
                 labels.setdefault((key, name), []).append("reset" if event == "reset" else event + "%")
-            lines = [f"{PROVIDERS[key].name} · {name}: {', '.join(events)}"
+            lines = [f"{definition(key).name} · {name}: {', '.join(events)}"
                      for (key, name), events in labels.items()]
             self.tray.showMessage("TST Pulse", "\n".join(lines), QSystemTrayIcon.Information, 7500)
 
@@ -167,9 +175,91 @@ class Controller(QObject):
             self.data = views
             self.changed.emit()
 
+    @Property(bool, notify=settingsChanged)
+    def firstRun(self):
+        return self.first_run
+
+    @Property("QVariantMap", notify=settingsChanged)
+    def options(self):
+        opts = {name: bool(self.engine.settings.get(name)) for name in
+                ("privacy", "paused", "remaining", "absolute_reset", "comfortable")}
+        return opts | {"autostart": not self.demo and autostart_path().is_file()}
+
+    @Property(str, notify=changed)
+    def recommendation(self):
+        return self.engine.recommendation(self.data)
+
+    @Slot("QVariantList")
+    def finishOnboarding(self, keys):
+        self.engine.configure(providers=[{"id": key, "enabled": True} for key in keys if valid_id(key)])
+        self.first_run = False
+        self.sync_settings()
+        self.tick()
+
+    @Slot(str)
+    def toggleOption(self, name):
+        if self.demo or name not in self.options:
+            return
+        try:
+            if name == "autostart":
+                set_autostart(not self.options[name])
+            else:
+                self.engine.configure(**{name: not self.options[name]})
+            self.sync_settings()
+            self.update_view()
+        except OSError:
+            self.set_notice("Could not save preference")
+
+    @Slot(str)
+    def prefer(self, key):
+        if valid_id(key) and not self.demo:
+            self.engine.configure(preferred=key)
+            self.changed.emit()
+            self.set_notice("Preferred provider saved")
+
+    @Slot(str, float)
+    def budget(self, key, usd):
+        if valid_id(key) and not self.demo and 0 <= usd <= 1000000:
+            previous = self.engine.settings.get("budgets")
+            self.engine.configure(budgets=(previous if isinstance(previous, dict) else {}) | {key: usd})
+            self.update_view()
+
+    @Slot(str, str)
+    def addAccount(self, base, alias):
+        key = base + ":" + alias
+        if alias and valid_id(key) and not self.demo:
+            self.providerAction("add", key)
+        else:
+            self.set_notice("Use a lowercase alias, such as work")
+
+    @Slot(str, str, str, str)
+    def manualClaude(self, session, weekly, session_reset, weekly_reset):
+        if self.demo:
+            return
+        try:
+            values = [float(value) if value.strip() else None for value in (session, weekly)]
+            from .model import timestamp
+            resets = [timestamp(value.strip()) if value.strip() else None for value in (session_reset, weekly_reset)]
+            if (not any(value is not None for value in values)
+                    or any(value is not None and not 0 <= value <= 100 for value in values)
+                    or any(raw.strip() and not value for raw, value in zip((session_reset, weekly_reset), resets))):
+                raise ValueError
+            self.engine.save_manual(*values, *resets)
+            self.update_view()
+            self.set_notice("Claude snapshot saved")
+        except (ValueError, OSError):
+            self.set_notice("Enter valid percentages and ISO reset times")
+
+    @Slot()
+    def clearCache(self):
+        if not self.demo:
+            self.engine.clear_cache()
+            self.update_view()
+            self.set_notice("Usage cache cleared")
+
     @Slot(str, str)
     def providerAction(self, action, key):
-        if self.demo or key not in PROVIDERS:
+        if self.demo or not valid_id(key):
             return
         try:
             self.engine.change_provider(action, key)
@@ -181,7 +271,7 @@ class Controller(QObject):
 
     @Slot(str, float)
     def savePrice(self, key, price):
-        if self.demo or key not in PROVIDERS or PROVIDERS[key].price is None or not 0 <= price <= 9999:
+        if self.demo or not valid_id(key) or definition(key).price is None or not 0 <= price <= 9999:
             return
         try:
             path = self.engine.config
@@ -281,7 +371,7 @@ def restore(window, settings, app):
             return
 
 
-def run(engine):
+def run(engine, *, start_hidden=False):
     # Qt's Wayland toplevel protocol leaves absolute positioning to the compositor.
     if os.environ.get("DISPLAY") and "QT_QPA_PLATFORM" not in os.environ:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
@@ -339,7 +429,8 @@ def run(engine):
     if not tray_available:
         app.setQuitOnLastWindowClosed(True)
     app.aboutToQuit.connect(controller.save)
-    window.show()
+    if not start_hidden or not tray_available or controller.firstRun:
+        window.show()
     result = app.exec()
     tray.hide()
     return result

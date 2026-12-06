@@ -6,7 +6,9 @@ ApplicationWindow {
     id: window
     title: pulse.demo ? "TST Pulse · Demo" : "TST Pulse"
     width: 480
-    height: 625
+    height: 670
+    Component.onCompleted: if (pulse.firstRun) onboarding.open()
+    onVisibilityChanged: if (window.visibility === Window.Minimized && closeToTray) hide()
     minimumWidth: 330
     minimumHeight: 390
     color: base
@@ -64,6 +66,8 @@ ApplicationWindow {
 
     Shortcut { sequence: "Ctrl+R"; onActivated: pulse.refresh() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+    Shortcut { sequence: "Ctrl+Shift+P"; onActivated: pulse.toggleOption("privacy") }
+    Shortcut { sequence: "Ctrl+P"; onActivated: pulse.toggleOption("paused") }
     Shortcut { sequence: "Ctrl+H"; onActivated: history.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
@@ -106,9 +110,15 @@ ApplicationWindow {
                 }
             }
             ActionButton {
-                text: window.compact ? "↻" : "↻ Refresh"
+                text: pulse.options.paused ? "Paused" : (window.compact ? "↻" : "↻ Refresh")
                 Accessible.name: "Refresh usage"
-                onClicked: pulse.refresh()
+                onClicked: pulse.options.paused ? pulse.toggleOption("paused") : pulse.refresh()
+            }
+            ActionButton {
+                text: "◉"
+                active: pulse.options.privacy
+                Accessible.name: "Toggle privacy"
+                onClicked: pulse.toggleOption("privacy")
             }
             ActionButton {
                 text: "Pin"
@@ -164,8 +174,17 @@ ApplicationWindow {
 
         ColumnLayout {
             width: scroll.availableWidth
-            spacing: 10
-            Item { Layout.preferredHeight: 6 }
+            spacing: pulse.options.comfortable ? 14 : 10
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 18
+                Layout.rightMargin: 18
+                Layout.topMargin: 10
+                text: pulse.options.paused ? "Monitoring paused" : pulse.recommendation
+                wrapMode: Text.Wrap
+                color: window.blue
+                font.pixelSize: 11
+            }
 
             Text {
                 Layout.leftMargin: 20
@@ -232,7 +251,7 @@ ApplicationWindow {
                                     color: card.provider.tone
                                 }
                                 Text {
-                                    text: card.provider.status
+                                    text: card.provider.status + " · " + card.provider.health
                                     color: card.provider.tone
                                     font.pixelSize: 11
                                 }
@@ -245,8 +264,7 @@ ApplicationWindow {
                             Layout.bottomMargin: 3
                             visible: text.length > 0
                             text: [card.provider.account, typeof card.provider.price === "number" ? "$" + card.provider.price + "/mo" : "",
-                                   card.provider.verification === "live verification pending" && card.provider.connection !== "connected"
-                                   ? "Live verification pending" : ""].filter(Boolean).join("  ·  ")
+                                   card.provider.verification !== "live verified" ? card.provider.verification : ""].filter(Boolean).join("  ·  ")
                             color: window.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -261,12 +279,12 @@ ApplicationWindow {
                                 required property int index
                                 readonly property var usage: card.provider.windows[index]
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: nameLabel.implicitHeight > 19 ? nameLabel.implicitHeight + 2 : 19
+                                Layout.preferredHeight: Math.max(nameLabel.implicitHeight + 2, pulse.options.comfortable ? 24 : 19)
                                 spacing: window.compact ? 6 : 10
                                 Text {
                                     id: nameLabel
                                     Layout.preferredWidth: window.compact ? 90 : 128
-                                    text: meter.usage.name + (meter.usage.freshness === "stale" ? " *" : "")
+                                    text: meter.usage.name + (meter.usage.freshness === "stale" ? " *" : "") + (meter.usage.estimate ? " · est. " + meter.usage.estimate : "")
                                     color: window.ink
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 11
@@ -278,14 +296,14 @@ ApplicationWindow {
                                     radius: 2.5
                                     color: window.surface
                                     Rectangle {
-                                        width: parent.width * (typeof meter.usage.used === "number" ? meter.usage.used / 100 : 0)
+                                        width: parent.width * (typeof meter.usage.fill === "number" ? meter.usage.fill / 100 : 0)
                                         height: parent.height
                                         radius: parent.radius
                                         color: meter.usage.color
                                     }
                                 }
                                 Text {
-                                    Layout.preferredWidth: 45
+                                    Layout.preferredWidth: pulse.options.remaining ? 72 : 45
                                     horizontalAlignment: Text.AlignRight
                                     text: meter.usage.display
                                     color: typeof meter.usage.used === "number" ? meter.usage.color : window.muted
@@ -371,6 +389,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 TabButton { text: "Preferences" }
                 TabButton { text: "Providers" }
+                TabButton { text: "Display" }
             }
 
             StackLayout {
@@ -420,6 +439,14 @@ ApplicationWindow {
                     ColumnLayout {
                         width: providerScroll.availableWidth
                         spacing: 8
+                        ActionButton {
+                            text: "Add account alias"
+                            onClicked: accountSetup.open()
+                        }
+                        ActionButton {
+                            text: "Enter Claude /usage snapshot"
+                            onClicked: manualSetup.open()
+                        }
                         Repeater {
                             model: pulse.catalogRows
                             delegate: Rectangle {
@@ -449,8 +476,8 @@ ApplicationWindow {
                                         font.pixelSize: 10
                                         wrapMode: Text.Wrap
                                         text: providerCard.modelData.auth + " · " + providerCard.modelData.transport
-                                              + (providerCard.modelData.verification === "live verification pending"
-                                                 ? " · Live verification pending" : "")
+                                              + (providerCard.modelData.verification !== "live verified"
+                                                 ? " · " + providerCard.modelData.verification : "")
                                     }
                                     Flow {
                                         Layout.fillWidth: true
@@ -479,6 +506,16 @@ ApplicationWindow {
                                             onClicked: pulse.providerAction("down", providerCard.modelData.id)
                                         }
                                         ActionButton {
+                                            visible: providerCard.modelData.enabled
+                                            text: "Prefer"
+                                            onClicked: pulse.prefer(providerCard.modelData.id)
+                                        }
+                                        ActionButton {
+                                            visible: providerCard.modelData.enabled && providerCard.modelData.kind === "metered"
+                                            text: "Budget"
+                                            onClicked: { budgetSetup.key = providerCard.modelData.id; budgetSetup.open() }
+                                        }
+                                        ActionButton {
                                             visible: providerCard.modelData.added
                                             text: "Remove"
                                             onClicked: pulse.providerAction("remove", providerCard.modelData.id)
@@ -503,7 +540,113 @@ ApplicationWindow {
                         }
                     }
                 }
+                ColumnLayout {
+                    Repeater {
+                        model: [
+                            ["Privacy mode", "privacy"], ["Pause monitoring", "paused"],
+                            ["Show remaining percentage", "remaining"], ["Show absolute reset times", "absolute_reset"],
+                            ["Comfortable spacing", "comfortable"], ["Start on login", "autostart"]
+                        ]
+                        delegate: CheckBox {
+                            required property var modelData
+                            text: modelData[0]
+                            checked: !!pulse.options[modelData[1]]
+                            enabled: !pulse.demo
+                            onClicked: pulse.toggleOption(modelData[1])
+                        }
+                    }
+                    ActionButton { text: "Clear usage cache"; enabled: !pulse.demo; onClicked: confirmCache.open() }
+                    Item { Layout.fillHeight: true }
+                    ActionButton { text: "Close"; onClicked: settings.close() }
+                }
             }
+        }
+    }
+
+    Dialog {
+        id: confirmCache
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        title: "Clear cached usage readings?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        onAccepted: pulse.clearCache()
+    }
+
+    Dialog {
+        id: onboarding
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        width: Math.min(window.width - 24, 420)
+        title: "Welcome to TST Pulse"
+        property var selected: []
+        contentItem: ColumnLayout {
+            Text {
+                Layout.fillWidth: true
+                text: "Choose providers to monitor. TST Pulse uses your existing logins."
+                wrapMode: Text.Wrap
+                color: window.ink
+            }
+            Repeater {
+                model: pulse.catalogRows.filter(row => row.detected)
+                delegate: CheckBox {
+                    required property var modelData
+                    text: modelData.name + " · " + modelData.auth
+                    onToggled: onboarding.selected = checked
+                        ? onboarding.selected.concat([modelData.id])
+                        : onboarding.selected.filter(key => key !== modelData.id)
+                }
+            }
+            ActionButton {
+                text: "Get started"
+                onClicked: { pulse.finishOnboarding(onboarding.selected); onboarding.close() }
+            }
+        }
+    }
+
+    Dialog {
+        id: budgetSetup
+        anchors.centerIn: Overlay.overlay
+        title: "Monthly API budget in USD"
+        property string key: ""
+        standardButtons: Dialog.Save | Dialog.Cancel
+        onAccepted: if (budgetAmount.acceptableInput) pulse.budget(key, Number(budgetAmount.text))
+        contentItem: TextField {
+            id: budgetAmount
+            placeholderText: "0 disables the budget"
+            validator: DoubleValidator { bottom: 0; top: 1000000; decimals: 2; locale: "C" }
+        }
+    }
+
+    Dialog {
+        id: accountSetup
+        anchors.centerIn: Overlay.overlay
+        title: "Add an account alias"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: pulse.addAccount(accountProvider.currentText, accountAlias.text)
+        contentItem: ColumnLayout {
+            ComboBox { id: accountProvider; model: ["openrouter", "router-credits", "copilot", "deepseek"] }
+            TextField { id: accountAlias; placeholderText: "Alias, e.g. work" }
+            Text {
+                text: "Set the provider’s key with the alias as an uppercase suffix."
+                wrapMode: Text.Wrap
+                Layout.preferredWidth: 235
+                color: window.muted
+            }
+        }
+    }
+
+    Dialog {
+        id: manualSetup
+        anchors.centerIn: Overlay.overlay
+        title: "Claude /usage snapshot"
+        standardButtons: Dialog.Save | Dialog.Cancel
+        onAccepted: pulse.manualClaude(manualSession.text, manualWeekly.text, manualSessionReset.text, manualWeeklyReset.text)
+        contentItem: ColumnLayout {
+            TextField { id: manualSession; placeholderText: "Five-hour % used" }
+            TextField { id: manualWeekly; placeholderText: "Weekly % used" }
+            TextField { id: manualSessionReset; placeholderText: "Five-hour reset (optional ISO)" }
+            TextField { id: manualWeeklyReset; placeholderText: "Weekly reset (optional ISO)" }
         }
     }
 

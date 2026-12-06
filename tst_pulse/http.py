@@ -11,10 +11,14 @@ import urllib.request
 from .model import ProviderError
 
 
-def authorized_key(variable):
+def authorized_key(variable, settings=None):
+    alias = (settings or {}).get("_account_alias")
+    if alias:
+        variable += "_" + alias.upper().replace("-", "_")
     key = os.environ.get(variable)
     if not isinstance(key, str) or not re.fullmatch(r"[!-~]{1,1024}", key):
-        raise ProviderError("not_authenticated", f"Supply an authorized key through {variable}.")
+        raise ProviderError("not_authenticated", "Supply the account-specific key through the environment."
+                            if alias else f"Supply an authorized key through {variable}.")
     return key
 
 

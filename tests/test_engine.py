@@ -43,7 +43,8 @@ class EngineTests(unittest.TestCase):
         state = storage.read(self.cache)
         view = provider_view("codex", state, time.time() + 302, 20)
         self.assertEqual((view["freshness"], view["connection"], view["windows"][0]["used"]), ("stale", "rate_limited", 12))
-        self.assertAlmostEqual(due(state, True) - state["attempted_at"], 900)
+        with patch("tst_pulse.engine.time.time", return_value=state["attempted_at"]):
+            self.assertAlmostEqual(due(state, True) - state["attempted_at"], 900)
         with patch("tst_pulse.engine.FETCHERS", {"codex": lambda _: self.raise_error(ProviderError("timeout", "Timed out"))}), \
                 patch("tst_pulse.engine.time.time", return_value=state["retry_at"] + 1):
             refresh_provider("codex", self.root, False, {})
@@ -85,12 +86,17 @@ class EngineTests(unittest.TestCase):
         def quick(_):
             gate.set()
             return Snapshot([Usage("Five-hour", 17, None)])
+        original_read = storage.read
         with patch("tst_pulse.engine.FETCHERS", {"codex": slow, "claude": quick, "go": quick}):
             engine = Engine(root=self.root)
             self.addCleanup(engine.close)
-            engine.refresh()
-            engine.wait()
-            views = engine.views()
+            with patch("tst_pulse.engine.storage.read", side_effect=lambda path: (
+                {"claude_native_private": True} if path == engine.config else original_read(path)
+            )):
+                engine.settings["claude_native_private"] = True
+                engine.refresh()
+                engine.wait()
+                views = engine.views()
         self.assertEqual([view["freshness"] for view in views], ["unavailable", "live", "live"])
         self.assertEqual(views[0]["connection"], "timeout")
         self.assertEqual((self.root / "claude.json").stat().st_mode & 0o777, 0o600)

@@ -9,6 +9,32 @@ target="$data_home/tst-pulse"
 launcher="$HOME/.local/bin/tst-pulse"
 python=${PYTHON:-python3}
 
+if [[ $# -gt 1 || ( $# == 1 && $1 != --rollback ) ]]; then
+    printf 'Usage: %s [--rollback]\n' "$0" >&2
+    exit 2
+fi
+if [[ ${1:-} == --rollback ]]; then
+    "$target/venv/bin/python" - "$target" <<'PYROLLBACK'
+import os
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+current = root / "runtime-current"
+previous = root / "runtime-previous"
+active, backup = os.readlink(current), os.readlink(previous)
+for name in (active, backup):
+    if Path(name).name != name or not (root / name / "VERSION").is_file():
+        raise SystemExit("Invalid rollback target")
+for path, name in ((current, backup), (previous, active)):
+    temp = path.with_name(path.name + ".swap")
+    temp.unlink(missing_ok=True)
+    temp.symlink_to(name)
+    os.replace(temp, path)
+print(f"Rolled back to {(root / backup / 'VERSION').read_text().strip()}")
+PYROLLBACK
+    exit
+fi
+
 install -d -m 700 "$target"
 mkdir -p "$HOME/.local/bin" "$data_home/applications" "$data_home/icons/hicolor/scalable/apps"
 if [[ ! -x "$target/venv/bin/python" ]]; then
@@ -37,7 +63,7 @@ stage=$(mktemp -d "$target/.install-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 while IFS= read -r path; do
     case "$path" in
-        tst_pulse/*.py|tst_pulse/ui/*.qml|tst_pulse/ui/*.svg|VERSION|README.md|CHANGELOG.md|LICENSE|PRIVACY.md|SECURITY.md|CONTRIBUTING.md|docs/desktop-demo.png|docs/terminal-demo.svg) ;;
+        tst_pulse/*.py|tst_pulse/ui/*.qml|tst_pulse/ui/*.svg|VERSION|README.md|CHANGELOG.md|LICENSE|PRIVACY.md|SECURITY.md|CONTRIBUTING.md|docs/desktop-demo.png|docs/terminal-demo.svg|docs/widget-demo.png) ;;
         *) printf 'Unexpected runtime manifest path.\n' >&2; exit 1 ;;
     esac
     if [[ $path == *../* || -L "$source_dir/$path" ]]; then
@@ -46,9 +72,28 @@ while IFS= read -r path; do
     fi
     install -D -m 600 "$source_dir/$path" "$stage/$path"
 done < "$source_dir/assets/runtime-files.txt"
-install -d -m 700 "$target/app"
 install -m 700 "$source_dir/uninstall.sh" "$target/uninstall.sh"
-cp -R -- "$stage/." "$target/app/"
+"$target/venv/bin/python" - "$stage" "$target" <<'PYRUNTIME'
+import fcntl
+import os
+from pathlib import Path
+import sys
+stage, target = map(Path, sys.argv[1:])
+with (target / ".upgrade.lock").open("a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    release = stage.with_name(stage.name.replace(".install-", "runtime-", 1))
+    stage.rename(release)
+    current = target / "runtime-current"
+    previous = target / "runtime-previous"
+    old = os.readlink(current) if current.is_symlink() else "app"
+    for path, name in ((previous, old), (current, release.name)):
+        if not (target / name / "VERSION").is_file():
+            continue
+        pending = path.with_name(path.name + ".new")
+        pending.unlink(missing_ok=True)
+        pending.symlink_to(name)
+        os.replace(pending, path)
+PYRUNTIME
 
 "$target/venv/bin/python" - "$launcher" "$target" "$source_dir/assets/tst-pulse.desktop" "$data_home/applications/tst-pulse.desktop" <<'PY'
 from pathlib import Path
@@ -58,7 +103,7 @@ import sys
 launcher, target, template, desktop = map(Path, sys.argv[1:])
 script = "#!/bin/sh\n"
 script += f"export PATH={quote(str(launcher.parent))}:$PATH\n"
-script += f"cd {quote(str(target / 'app'))} || exit 1\n"
+script += f"cd {quote(str(target / 'runtime-current'))} || exit 1\n"
 script += f"exec {quote(str(target / 'venv/bin/python'))} -m tst_pulse \"$@\"\n"
 launcher.write_text(script, encoding="utf-8")
 launcher.chmod(0o700)

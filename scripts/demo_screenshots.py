@@ -23,6 +23,7 @@ def main():
 
     from tst_pulse.desktop import Controller, UI
     from tst_pulse.engine import Engine
+    from tst_pulse.presentation import export
     from tst_pulse.terminal import dashboard
     from tst_pulse.theme import palette
 
@@ -32,7 +33,8 @@ def main():
     colors = palette({})
     console = Console(record=True, width=81, force_terminal=True, color_system="truecolor",
                       no_color=False, file=io.StringIO())
-    console.print(dashboard(engine.views(), 81, demo=True, interactive=True, colors=colors))
+    console.print(dashboard(engine.views(), 81, demo=True, interactive=True, colors=colors,
+                            recommendation=engine.recommendation(engine.views())))
     terminal_theme = TerminalTheme((24, 24, 37), (205, 214, 244), [(0, 0, 0)] * 8)
     svg = console.export_svg(title="TST Pulse Terminal · Demo", theme=terminal_theme, unique_id="tst-pulse-demo")
     svg = re.sub(r"@font-face\s*\{[^}]*\}", "", svg)
@@ -52,9 +54,25 @@ def main():
     controller.window = window
     window.show()
 
+    widget = QQmlApplicationEngine()
+    widget.rootContext().setContextProperty("demoProviders", export(engine)["providers"])
+    widget.loadData(b"""
+        import QtQuick
+        import QtQuick.Window
+        Window {
+            visible: true; width: 380; height: 455; color: "#1e1e2e"
+            PulseMeters { anchors.fill: parent; demo: true; providers: demoProviders }
+        }
+    """, QUrl.fromLocalFile(str(ROOT / "plasma/contents/ui/Preview.qml")))
+    if not widget.rootObjects():
+        return 1
+
     def capture():
-        image = window.grabWindow() if isinstance(window, QQuickWindow) else window.screen().grabWindow(window.winId())
-        app.exit(0 if not image.isNull() and image.save(str(docs / "desktop-demo.png")) else 1)
+        ok = True
+        for target, filename in ((window, "desktop-demo.png"), (widget.rootObjects()[0], "widget-demo.png")):
+            image = target.grabWindow() if isinstance(target, QQuickWindow) else target.screen().grabWindow(target.winId())
+            ok &= not image.isNull() and image.save(str(docs / filename))
+        app.exit(0 if ok else 1)
 
     QTimer.singleShot(350, capture)
     return app.exec()

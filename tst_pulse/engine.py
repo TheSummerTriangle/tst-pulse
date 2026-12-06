@@ -6,7 +6,8 @@ import time
 from . import storage
 from .history import History, history_path, retention
 from .model import METRIC_KINDS, UNITS, ProviderError, amount, countdown, metric_text, percentage, timestamp
-from .providers import DEFAULTS, PROVIDERS, changed_providers, configured
+from .providers import DEFAULTS, PROVIDERS, changed_providers, configured, definition, identity, valid_id
+from .intelligence import assess, forecast, recommend
 from .theme import meter_tone, palette
 
 FETCHERS = {key: provider.fetch for key, provider in PROVIDERS.items()}
@@ -19,10 +20,13 @@ def iso(value):
 
 
 def due(state, manual, key="codex"):
+    attempted = timestamp(state.get("attempted_at")) or 0
+    if attempted > time.time() + 60 and state.get("error_code") != "rate_limited":
+        return 0
     if state.get("error_code"):
         return timestamp(state.get("retry_at")) or 0
-    provider = PROVIDERS[key]
-    return (timestamp(state.get("attempted_at")) or 0) + (provider.cooldown if manual else provider.poll)
+    provider = definition(key)
+    return attempted + (provider.cooldown if manual else provider.poll)
 
 
 def measurements(state, section):
@@ -32,7 +36,7 @@ def measurements(state, section):
 
 def refresh_provider(key, root, manual, settings, history=None, config=None):
     path = root / f"{key}.json"
-    provider = PROVIDERS[key]
+    provider = definition(key)
     with storage.lock(root / f"{key}.lock", blocking=False) as acquired:
         if not acquired:
             return
@@ -41,11 +45,13 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             if not any(row["id"] == key and row["enabled"] for row in configured(settings)):
                 return
         state = storage.read(path)
+        if settings.get("paused") or (key == "claude" and not settings.get("claude_native_private")):
+            return
         if time.time() < due(state, manual, key):
             return
         attempted_at = time.time()
         try:
-            snapshot = FETCHERS[key](settings)
+            snapshot = FETCHERS[identity(key)](settings | {"_account_alias": key.partition(":")[2]})
             if not (any(row.used is not None for row in snapshot.windows)
                     or any(row.value is not None for row in snapshot.metrics)):
                 raise ProviderError("parse_error", "The provider returned no readable usage measurements.")
@@ -76,7 +82,7 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
                         "updated_at": now if row.value is not None else None,
                     }
             state = {"version": STATE_VERSION, "attempted_at": attempted_at, "updated_at": now, "windows": windows,
-                     "metrics": metrics, "account": snapshot.account,
+                     "metrics": metrics, "account": snapshot.account, "available": snapshot.available,
                      "reported": [row.name for row in snapshot.windows if row.used is not None]
                      + [row.name for row in snapshot.metrics if row.value is not None]}
             storage.write(path, state)
@@ -110,14 +116,14 @@ def demo_states():
 
 
 def provider_view(key, state, now, price, *, demo=False, refreshing=False, colors=None):
-    provider = PROVIDERS[key]
+    provider = definition(key)
     colors = colors or palette({})
     successful = timestamp(state.get("updated_at"))
     error_code = state.get("error_code")
     error = state.get("error")
     source = "Demo data" if demo else provider.source
     reported = state.get("reported") if isinstance(state.get("reported"), list) else []
-    connection = "demo" if demo else error_code or ("connected" if successful else "unchecked")
+    connection = "demo" if demo else state.get("connection") or error_code or ("connected" if successful else "unchecked")
 
     def fields(name, row, value):
         update = timestamp(row.get("updated_at"))
@@ -126,7 +132,7 @@ def provider_view(key, state, now, price, *, demo=False, refreshing=False, color
             freshness = "unavailable"
         elif demo:
             freshness = "demo"
-        elif error_code or name not in reported or now - update >= provider.poll + (30) or (reset and reset <= now):
+        elif error_code or name not in reported or now - update >= (1800 if connection == "manual" else provider.poll + 30) or now < update - 60 or (reset and reset <= now):
             freshness = "stale"
         else:
             freshness = "live"
@@ -166,7 +172,7 @@ def provider_view(key, state, now, price, *, demo=False, refreshing=False, color
     return {
         "id": key, "name": provider.name, "price": price, "accent": colors[provider.accent], "kind": provider.kind,
         "source": source, "account": state.get("account"), "freshness": freshness, "connection": connection,
-        "verification": provider.verification, "error": error, "last_success": iso(successful),
+        "verification": provider.verification, "error": error, "available": state.get("available"), "last_success": iso(successful),
         "refreshing": refreshing, "windows": windows, "metrics": metrics,
         "unavailable_metrics": list(provider.unavailable_metrics),
     }
@@ -190,6 +196,9 @@ class Engine:
         self.cached = {}
         self.storage_errors = set()
         self.history_error = ""
+        self.forecast_cache = {}
+        self.last_wall = time.time()
+        self.last_clock = time.monotonic()
         self.demo_states = demo_states() if demo else {}
 
     @staticmethod
@@ -228,7 +237,23 @@ class Engine:
     def enabled(self):
         return [row["id"] for row in configured(self.settings) if row["enabled"]]
 
+    def clear_cache(self):
+        if self.demo:
+            return
+        for path in self.root.glob("*.json"):
+            if valid_id(path.stem):
+                with storage.lock(path.with_suffix(".lock")):
+                    path.unlink(missing_ok=True)
+        self.configure(claude_manual=None)
+        self.cached.clear()
+        self.forecast_cache.clear()
+
     def state(self, key):
+        if key == "claude" and not self.demo and not self.settings.get("claude_native_private"):
+            manual = self.settings.get("claude_manual")
+            return manual if isinstance(manual, dict) else {
+                "error": "Open Claude Code /usage and enter a manual snapshot in Settings."
+            }
         if self.demo:
             return self.demo_states[key]
         path = self.root / f"{key}.json"
@@ -247,7 +272,7 @@ class Engine:
                     self.history_error = error
             except (OSError, ValueError, TypeError, KeyError):
                 self.storage_errors.add(key)
-                self.next_check[key] = time.time() + PROVIDERS[key].poll
+                self.next_check[key] = time.time() + definition(key).poll
             else:
                 self.storage_errors.discard(key)
             del self.pending[key]
@@ -258,8 +283,17 @@ class Engine:
         self.reload()
         self.collect()
         now = time.time()
+        monotonic = time.monotonic()
+        if abs((now - self.last_wall) - (monotonic - self.last_clock)) > 60:
+            self.next_check.clear()
+            self.forecast_cache.clear()
+        self.last_wall, self.last_clock = now, monotonic
+        if self.settings.get("paused"):
+            return False
         started = False
         for key in self.enabled():
+            if key == "claude" and not self.settings.get("claude_native_private"):
+                continue
             if key in self.pending or now < self.next_check.get(key, 0):
                 continue
             if now >= due(self.state(key), manual, key):
@@ -274,7 +308,7 @@ class Engine:
         wait(tuple(self.pending.values()))
         self.collect()
 
-    def views(self, now=None):
+    def views(self, now=None, *, forecasts=True):
         now = (DEMO_NOW if self.demo else time.time()) if now is None else now
         prices = self.settings.get("prices", {})
         if not isinstance(prices, dict):
@@ -282,16 +316,70 @@ class Engine:
         colors = palette(self.settings)
         views = []
         for key in DEFAULTS if self.demo else self.enabled():
-            provider = PROVIDERS[key]
+            provider = definition(key)
             state = self.state(key)
             if key in self.storage_errors:
                 state = state | {"error_code": "local_error", "error": "Could not update the local cache."}
             price = amount(prices.get(key))
             if provider.price is None or price is None or price > 9999:
                 price = provider.price
-            views.append(provider_view(key, state, now, price, demo=self.demo, colors=colors,
-                                       refreshing=key in self.pending and not self.pending[key].done()))
+            view = provider_view(key, state, now, price, demo=self.demo, colors=colors,
+                                 refreshing=key in self.pending and not self.pending[key].done())
+            alias = key.partition(":")[2]
+            private = bool(self.settings.get("privacy"))
+            if alias and not private:
+                view["name"] += f" · {alias}"
+            if private:
+                view["account"] = None
+            if key == "claude" and not self.demo and not self.settings.get("claude_native_private"):
+                view.update(verification="manual snapshot", source="Manual Claude /usage snapshot")
+                for row in view["windows"]:
+                    row["source"] = view["source"]
+            budgets = self.settings.get("budgets")
+            budget = budgets.get(key) if isinstance(budgets, dict) else None
+            view["health"], view["reason"] = assess(view, now, budget)
+            for row in view["windows"]:
+                reset = row["reset_at"]
+                if reset and self.settings.get("absolute_reset") and not self.demo:
+                    row["countdown"] = datetime.fromisoformat(reset).astimezone().strftime("%m/%d %H:%M")
+                row["fill"] = row["remaining"] if self.settings.get("remaining") else row["used"]
+                if self.settings.get("remaining") and row["remaining"] is not None:
+                    row["display"] = f'{row["remaining"]:g}% left'
+            if forecasts:
+                self.add_forecasts(view, state, now)
+            views.append(view)
         return views
+
+    def add_forecasts(self, view, state, now):
+        key = view["id"]
+        if not self.history or not view["windows"] or view["freshness"] != "live":
+            return
+        updated = state.get("updated_at")
+        cached = self.forecast_cache.get(key)
+        if cached is None or cached[0] != updated:
+            try:
+                cached = (updated, self.history.forecast_points(key, now))
+            except (OSError, sqlite3.Error):
+                return
+            self.forecast_cache[key] = cached
+        for row in view["windows"]:
+            if row["freshness"] != "live" or not row["reset_at"]:
+                continue
+            reset = datetime.fromisoformat(row["reset_at"]).timestamp()
+            eta = forecast(cached[1].get(row["name"], []), row["used"], now, reset)
+            if eta is not None:
+                row["estimate"] = countdown(now + eta, now)
+
+    def recommendation(self, views):
+        return recommend(views, self.settings.get("preferred"))
+
+    def save_manual(self, session, weekly, session_reset=None, weekly_reset=None):
+        now = time.time()
+        rows = {name: {"used": percentage(value), "updated_at": now, "reset_at": timestamp(reset)}
+                for name, value, reset in (("Five-hour", session, session_reset), ("Weekly", weekly, weekly_reset))
+                if percentage(value) is not None}
+        self.configure(claude_manual={"connection": "manual", "updated_at": now,
+                                     "windows": rows, "reported": list(rows)})
 
     def close(self):
         if self.workers:

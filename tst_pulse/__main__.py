@@ -8,14 +8,15 @@ import sys
 from . import __version__
 from .engine import Engine, subscription_total
 from .model import ProviderError
-from .providers import DEFERRED_CLIS, PROVIDERS, configured
+from .providers import DEFERRED_CLIS, PROVIDERS, configured, definition, valid_id
 from .theme import PALETTES
 
 
 def describe(engine):
     from .process import executable
     entries = {row["id"]: row["enabled"] for row in configured(engine.settings)}
-    for key, provider in PROVIDERS.items():
+    for key in dict.fromkeys((*PROVIDERS, *entries)):
+        provider = definition(key)
         availability = ""
         if provider.cli:
             try:
@@ -32,8 +33,8 @@ def doctor(engine):
     from .process import child_env, command, executable
     print(f"TST Pulse {__version__} · Provider diagnostics")
     for key in engine.enabled():
-        provider = PROVIDERS[key]
-        if not provider.cli or provider.cli == "gh":
+        provider = definition(key)
+        if not provider.cli or provider.cli == "gh" or (key == "claude" and not engine.settings.get("claude_native_private")):
             continue
         try:
             path, location = executable(provider.cli, engine.settings)
@@ -87,20 +88,60 @@ def main():
     display.add_argument("--use-claude-workspace", action="store_true", help="select the dedicated Claude usage directory")
     display.add_argument("--provider", nargs=2, metavar=("ACTION", "ID"), help="add, remove, enable, disable, up or down")
     display.add_argument("--theme", choices=tuple(PALETTES), help="save a Catppuccin theme")
+    display.add_argument("--widget", action="store_true", help="cache-only normalized Plasma view")
+    display.add_argument("--diagnostic-export", action="store_true", help="print sanitized status JSON without polling")
+    display.add_argument("--clear-cache", action="store_true", help="clear usage caches without changing credentials")
+    display.add_argument("--pause", choices=("on", "off"), help="pause or resume polling in running interfaces")
+    display.add_argument("--privacy", choices=("on", "off"), help="hide account labels")
+    display.add_argument("--private-claude", action="store_true", help="enable native Claude only for a private installation")
+    display.add_argument("--manual-claude", nargs=2, type=float, metavar=("SESSION", "WEEKLY"))
+    display.add_argument("--prefer", metavar="ID")
+    display.add_argument("--budget", nargs=2, metavar=("ID", "USD"))
+    parser.add_argument("--tray", action="store_true", help="start minimized to tray")
     parser.add_argument("--refresh", action="store_true", help="request refresh, subject to cooldown")
     parser.add_argument("--demo", action="store_true", help="use isolated sample data")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     if args.demo and any((args.doctor, args.providers, args.clear_history, args.claude_workspace,
-                          args.use_claude_workspace, args.provider, args.theme)):
+                          args.use_claude_workspace, args.provider, args.theme, args.clear_cache, args.pause,
+                          args.privacy, args.private_claude, args.manual_claude, args.prefer, args.budget)):
         parser.error("this operation requires live mode")
     engine = Engine(demo=args.demo)
     try:
-        if args.providers:
+        if args.widget or args.diagnostic_export:
+            from .presentation import export
+            print(json.dumps(export(engine, diagnostics=args.diagnostic_export), ensure_ascii=True))
+        elif args.private_claude:
+            engine.configure(claude_native_private=True)
+            print("Private native Claude enabled on this installation.")
+        elif args.manual_claude:
+            if any(not 0 <= value <= 100 for value in args.manual_claude):
+                parser.error("Claude percentages must be between 0 and 100")
+            engine.save_manual(*args.manual_claude)
+        elif args.clear_cache:
+            engine.clear_cache()
+        elif args.pause or args.privacy:
+            engine.configure(**({"paused": args.pause == "on"} if args.pause else {"privacy": args.privacy == "on"}))
+        elif args.prefer:
+            if not valid_id(args.prefer):
+                parser.error("invalid provider ID")
+            engine.configure(preferred=args.prefer)
+        elif args.budget:
+            from .model import amount
+            key, raw = args.budget
+            try:
+                value = amount(float(raw))
+            except ValueError:
+                value = None
+            if not valid_id(key) or value is None:
+                parser.error("provide a valid provider and a nonnegative USD budget")
+            previous = engine.settings.get("budgets")
+            engine.configure(budgets=(previous if isinstance(previous, dict) else {}) | {key: value})
+        elif args.providers:
             describe(engine)
         elif args.provider:
             action, key = args.provider
-            if action not in ("add", "remove", "enable", "disable", "up", "down") or key not in PROVIDERS:
+            if action not in ("add", "remove", "enable", "disable", "up", "down") or not valid_id(key):
                 parser.error("unknown provider action or ID. Use --providers to see provider IDs.")
             engine.change_provider(action, key)
             print("Provider settings saved.")
@@ -126,14 +167,18 @@ def main():
                 engine.refresh()
                 engine.wait()
                 views = engine.views()
+                if engine.settings.get("privacy"):
+                    from .providers import identity
+                    for view in views:
+                        view["id"] = identity(view["id"])
                 print(json.dumps({"demo": args.demo, "subscription_monthly_usd": subscription_total(views),
-                                  "providers": views}, indent=2))
+                                  "providers": views, "recommendation": engine.recommendation(views)}, indent=2))
             elif args.tui or args.once or args.refresh:
                 from .terminal import show
                 show(engine, interactive=args.tui)
             else:
                 from .desktop import run
-                return run(engine)
+                return run(engine, start_hidden=args.tray)
     except KeyboardInterrupt:
         return 130
     except BrokenPipeError:

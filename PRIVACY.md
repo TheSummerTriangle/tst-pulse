@@ -15,3 +15,5 @@ Codex and Claude Code handle their own authentication and may maintain their own
 History retention defaults to 30 days. Set it to zero to turn history recording off. **Clear local history** removes recorded samples and keeps notification deduplication state. Purging the app removes its settings, cache and database. It leaves an optional user-supplied `local-usage.json` file and files belonging to other applications in place. Demo mode uses deterministic synthetic data in memory.
 
 Desktop warnings appear through the system tray. Your desktop notification service may keep its own notification history.
+
+Privacy mode conceals plan labels and account aliases while retaining usage figures. Presentation mode is separate and operates entirely on synthetic data. Diagnostic exports keep only integration and connection classifications. The Plasma widget reads the same normalized usage cache and never starts provider refreshes.
