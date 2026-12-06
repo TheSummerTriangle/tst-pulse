@@ -1,0 +1,4 @@
+PySide6-Essentials>=6.6,<7
+rich>=13,<16
+pexpect>=4.9,<5
+pyte>=0.8.2,<0.9

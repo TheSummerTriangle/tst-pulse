@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TST Pulse
+GenericName=AI Subscription Usage
+Comment=Monitor your local AI subscription usage
+Exec=@EXEC@
+Icon=tst-pulse
+Terminal=false
+Categories=System;Monitor;
+StartupNotify=true

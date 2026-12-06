@@ -1,0 +1,72 @@
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+
+from .model import ProviderError
+
+
+def executable(name, settings):
+    configured = settings.get(f"{name}_executable")
+    if isinstance(configured, str) and configured:
+        path = Path(configured).expanduser()
+        if path.is_absolute() and path.is_file() and os.access(path, os.X_OK):
+            return str(path), "Configured path"
+        raise ProviderError("path_error", f"Check {name}_executable in config.json.")
+    if path := shutil.which(name):
+        return path, "On PATH"
+    home = Path.home()
+    nvm = Path(os.environ.get("NVM_DIR") or home / ".nvm")
+    def node_version(path):
+        return tuple(int(part) for part in path.name.lstrip("v").split(".") if part.isdecimal())
+
+    node_dirs = sorted((nvm / "versions" / "node").glob("v*"), key=node_version, reverse=True)
+    for directory in [home / ".local/bin", home / "bin", *(path / "bin" for path in node_dirs)]:
+        path = directory / name
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path), "Found outside PATH"
+    raise ProviderError("missing_executable", f"Install {name} or set {name}_executable in config.json.")
+
+
+def child_env(path):
+    env = os.environ.copy()
+    env["PATH"] = f"{Path(path).parent}:{env.get('PATH', os.defpath)}"
+    return env
+
+
+@contextmanager
+def process(args, **kwargs):
+    child = subprocess.Popen(args, start_new_session=True, stderr=subprocess.DEVNULL, **kwargs)
+    try:
+        yield child
+    finally:
+        # Kill the group even if the parent exited and a descendant inherited a pipe.
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            child.wait(timeout=0.4)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+        for stream in (child.stdin, child.stdout):
+            if stream is not None:
+                stream.close()
+
+
+def command(args, *, timeout=4, env=None, cwd=None):
+    try:
+        with process(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env, cwd=cwd) as child:
+            data, _ = child.communicate(timeout=timeout)
+            return child.returncode, data.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        raise ProviderError("timeout", "The CLI did not respond in time.") from None
+    except (FileNotFoundError, PermissionError):
+        raise ProviderError("path_error", "Check the CLI path and executable permissions.") from None
