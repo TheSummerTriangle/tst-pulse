@@ -1,0 +1,21 @@
+name: Bug report
+description: Report an issue with TST Pulse
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: TST Pulse version, Linux distribution, and Plasma version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce and expected behavior
+      description: Use synthetic values and remove account details, local paths, credentials, and logs.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional sanitized diagnostic output
+      description: Review the output from tst-pulse --diagnostic-export before sharing.

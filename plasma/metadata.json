@@ -1,0 +1,13 @@
+{
+  "KPlugin": {
+    "Id": "org.tstpulse.monitor",
+    "Name": "TST Pulse",
+    "Description": "Local AI usage at a glance",
+    "Icon": "tst-pulse",
+    "Category": "System Information",
+    "Version": "1.0.0",
+    "License": "MIT"
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
