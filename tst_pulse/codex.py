@@ -1,11 +1,12 @@
 import json
 import os
-from pathlib import Path
+import tempfile
 import re
 import select
 import subprocess
 import time
 
+from . import __version__
 from .model import ProviderError, Snapshot, Usage, percentage, timestamp
 from .process import child_env, executable, process
 
@@ -113,10 +114,12 @@ def fetch(settings):
     args = [path, "-c", 'model_provider="openai"', "-c", 'chatgpt_base_url="https://chatgpt.com/backend-api/"',
             "-c", "analytics.enabled=false", "-c", 'otel.exporter="none"',
             "-c", 'otel.trace_exporter="none"', "-c", 'otel.metrics_exporter="none"',
-            "app-server", "--listen", "stdio://"]
-    with process(args, env=env, cwd=Path.home(), stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            "--disable", "plugins", "--disable", "hooks", "app-server", "--listen", "stdio://"]
+    with tempfile.TemporaryDirectory(prefix="pulse-codex-") as cwd, process(
+        args, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
         rpc = Rpc(child)
-        rpc.call("initialize", {"clientInfo": {"name": "tst-pulse", "version": "0.1.0"}})
+        rpc.call("initialize", {"clientInfo": {"name": "tst-pulse", "version": __version__}})
         rpc.send({"method": "initialized"})
         plan = account_plan(rpc.call("account/read", {"refreshToken": False}))
         return Snapshot(normalize(rpc.call("account/rateLimits/read", {})), plan)

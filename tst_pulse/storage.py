@@ -2,6 +2,7 @@ from contextlib import contextmanager
 import fcntl
 import json
 import os
+import stat
 from pathlib import Path
 import tempfile
 
@@ -31,6 +32,20 @@ def read(path):
             return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def read_bounded(path, limit, *, private=False):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("Expected a regular file")
+        if private and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise PermissionError("Expected a private file")
+        raw = file.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("File exceeded limit")
+    return json.loads(raw)
 
 
 def write(path, data):

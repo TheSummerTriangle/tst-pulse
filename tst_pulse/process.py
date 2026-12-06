@@ -31,7 +31,10 @@ def executable(name, settings):
 
 
 def child_env(path):
-    env = os.environ.copy()
+    allowed = {"HOME", "USER", "LOGNAME", "PATH", "SHELL", "LANG", "TERM", "COLORTERM", "CODEX_HOME",
+               "CLAUDE_CONFIG_DIR", "DBUS_SESSION_BUS_ADDRESS", "SSL_CERT_FILE", "SSL_CERT_DIR",
+               "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"}
+    env = {key: value for key, value in os.environ.items() if key in allowed or key.startswith("LC_")}
     env["PATH"] = f"{Path(path).parent}:{env.get('PATH', os.defpath)}"
     return env
 

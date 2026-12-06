@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .model import ProviderError, Snapshot, Usage, percentage
 from .process import child_env, command, executable
+from .storage import config_path, private_dir
 
 HEADINGS = {"session": "Five-hour", "week": "Weekly", "month": "Monthly", "day": "Daily"}
 HEADING = re.compile(r"^Current (session|week|month|day)(?:\s*\(([^)]{1,45})\))?$", re.I)
@@ -79,7 +80,7 @@ def normalize(lines, now):
 
 def panel_error(panel):
     if re.search(r"trust\s+this\s+folder|quick\s+safety\s+check", panel, re.I):
-        return ProviderError("workspace_trust", "Set claude_cwd to a folder already trusted in Claude Code.")
+        return ProviderError("workspace_trust", "Trust the dedicated workspace in Claude Code. See tst-pulse --claude-workspace.")
     if re.search(r"\b429\b|too many requests|rate limit exceeded", panel, re.I):
         return ProviderError("rate_limited", "Claude Code reported rate limiting in /usage.")
     if re.search(r"\b401\b|not logged in|authentication required|please run /login", panel, re.I):
@@ -96,7 +97,8 @@ def pty_usage(path, cwd, env):
     import pyte
 
     # The only submitted text is the native slash command. A trust dialog aborts the read.
-    args = ["--safe-mode", "--strict-mcp-config", "--setting-sources", "", "--permission-mode", "plan"]
+    args = ["--safe-mode", "--strict-mcp-config", "--setting-sources", "", "--permission-mode", "plan",
+            "--settings", '{"disableAllHooks":true,"disableClaudeAiConnectors":true}']
     child = pexpect.spawn(path, args, cwd=str(cwd), env=env, dimensions=(52, 120),
                           encoding="utf-8", codec_errors="replace", timeout=1)
     screen = pyte.Screen(120, 52)
@@ -156,7 +158,30 @@ def pty_usage(path, cwd, env):
                 pass
 
 
+def workspace():
+    path = config_path().parent / "claude-workspace"
+    private_dir(path)
+    return path
+
+
+def managed_policy_present():
+    if "microsoft" in os.uname().release.lower():
+        return True
+    roots = (Path("/etc/claude-code"), Path("/usr/share/claude-code"))
+    for root in roots:
+        try:
+            if any(child.name.startswith("managed-") for child in root.iterdir()):
+                return True
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
 def fetch(settings):
+    if managed_policy_present():
+        raise ProviderError("managed_policy", "Claude has managed settings. Automated usage reads are disabled.")
     path, _ = executable("claude", settings)
     env = child_env(path)
     for key in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
@@ -165,7 +190,7 @@ def fetch(settings):
     env.update(TERM="xterm-256color", LC_ALL="C.UTF-8", DISABLE_TELEMETRY="1", DISABLE_ERROR_REPORTING="1",
                DISABLE_AUTOUPDATER="1")
     cwd = settings.get("claude_cwd")
-    cwd = Path(cwd).expanduser() if isinstance(cwd, str) else Path.home()
+    cwd = Path(cwd).expanduser() if isinstance(cwd, str) else workspace()
     if not cwd.is_absolute() or not cwd.is_dir():
         raise ProviderError("path_error", "Check claude_cwd in config.json.")
     exit_code, help_text = command([path, "--help"], env=env, cwd=cwd)
@@ -185,4 +210,6 @@ def fetch(settings):
     if status.get("authMethod") != "claude.ai" or status.get("apiProvider") not in (None, "firstParty"):
         raise ProviderError("wrong_account", "Claude Code is using another login type. Check claude auth status.")
     plan = status.get("subscriptionType")
-    return Snapshot(pty_usage(path, cwd, env), plan.title() if plan in ("pro", "max", "ultra", "team", "enterprise") else "Subscription")
+    if plan not in ("pro", "max", "ultra"):
+        raise ProviderError("managed_policy", "Automated Claude reads require a personal Pro, Max or Ultra plan.")
+    return Snapshot(pty_usage(path, cwd, env), plan.title())

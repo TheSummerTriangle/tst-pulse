@@ -35,10 +35,18 @@ fi
 
 stage=$(mktemp -d "$target/.install-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-install -d -m 700 "$stage/tst_pulse/ui" "$target/app/tst_pulse/ui"
-install -m 600 "$source_dir"/tst_pulse/*.py "$stage/tst_pulse/"
-install -m 600 "$source_dir"/tst_pulse/ui/* "$stage/tst_pulse/ui/"
-install -m 600 "$source_dir"/{VERSION,README.md,CHANGELOG.md} "$stage/"
+while IFS= read -r path; do
+    case "$path" in
+        tst_pulse/*.py|tst_pulse/ui/*.qml|tst_pulse/ui/*.svg|VERSION|README.md|CHANGELOG.md|LICENSE|PRIVACY.md|SECURITY.md|CONTRIBUTING.md|docs/desktop-demo.png|docs/terminal-demo.svg) ;;
+        *) printf 'Unexpected runtime manifest path.\n' >&2; exit 1 ;;
+    esac
+    if [[ $path == *../* || -L "$source_dir/$path" ]]; then
+        printf 'Unsafe runtime manifest entry.\n' >&2
+        exit 1
+    fi
+    install -D -m 600 "$source_dir/$path" "$stage/$path"
+done < "$source_dir/assets/runtime-files.txt"
+install -d -m 700 "$target/app"
 install -m 700 "$source_dir/uninstall.sh" "$target/uninstall.sh"
 cp -R -- "$stage/." "$target/app/"
 

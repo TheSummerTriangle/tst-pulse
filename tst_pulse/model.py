@@ -7,22 +7,6 @@ COOLDOWN = 30
 FRESH_FOR = 330
 
 
-@dataclass(frozen=True)
-class Provider:
-    name: str
-    source: str
-    windows: tuple[str, ...]
-    price: int
-    accent: str
-
-
-PROVIDERS = {
-    "codex": Provider("Codex", "Codex app-server · ChatGPT", ("Five-hour", "Weekly"), 20, "#89b4fa"),
-    "claude": Provider("Claude Code", "Claude Code /usage", ("Five-hour", "Weekly"), 20, "#fab387"),
-    "go": Provider("OpenCode Go", "OpenCode Go usage API", ("Five-hour", "Weekly", "Monthly"), 10, "#a6e3a1"),
-}
-
-
 class ProviderError(Exception):
     def __init__(self, code, message, retry_after=0):
         super().__init__(message)
@@ -37,10 +21,39 @@ class Usage:
     reset_at: float | None
 
 
+UNITS = ("usd", "credits", "tokens", "requests")
+METRIC_KINDS = ("spend", "balance", "budget", "count")
+
+
+@dataclass(frozen=True)
+class Metric:
+    name: str
+    value: float | None
+    unit: str
+    kind: str
+    reset_at: float | None = None
+
+
 @dataclass(frozen=True)
 class Snapshot:
     windows: list[Usage]
     account: str | None = None
+    metrics: tuple[Metric, ...] = ()
+
+
+def amount(value):
+    if type(value) in (float, int) and 0 <= value <= 1e15:
+        return value
+    return None
+
+
+def metric_text(value, unit):
+    if value is None:
+        return "—"
+    if unit == "usd":
+        return f"${value:,.2f}" if value >= 0.01 or value == 0 else "<$0.01"
+    suffix = {"tokens": "tok", "requests": "req", "credits": "cr"}[unit]
+    return f"{value:,.2f}".rstrip("0").rstrip(".") + " " + suffix
 
 
 def percentage(value):
@@ -74,18 +87,6 @@ def countdown(reset_at, now):
     return f"{seconds // 60}m {seconds % 60:02}s"
 
 
-def usage_color(value):
-    if value is None:
-        return "#6c7086"
-    if value >= 95:
-        return "#f38ba8"
-    if value >= 80:
-        return "#fab387"
-    if value >= 65:
-        return "#f9e2af"
-    return "#a6e3a1"
-
-
 def latest_update(views):
     value = max((row["last_success"] for row in views if row["last_success"]), default=None)
     if value:
@@ -93,12 +94,13 @@ def latest_update(views):
     return "—"
 
 
-def label(view):
+def label(view, colors):
     if view["refreshing"]:
-        return "Refreshing", "#89b4fa"
-    return {
-        "live": ("Live", "#a6e3a1"),
-        "stale": ("Stale", "#f9e2af"),
-        "unavailable": ("Unavailable", "#f38ba8"),
-        "demo": ("Demo", "#89b4fa"),
+        return "Refreshing", colors["blue"]
+    name, tone = {
+        "live": ("Live", "green"),
+        "stale": ("Stale", "yellow"),
+        "unavailable": ("Unavailable", "red"),
+        "demo": ("Demo", "blue"),
     }[view["freshness"]]
+    return name, colors[tone]

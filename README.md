@@ -1,39 +1,67 @@
 # TST Pulse
 
-TST Pulse monitors the Codex, Claude Code and OpenCode Go subscriptions in use at TST Research. The Qt Quick desktop dashboard and Rich terminal dashboard share a user-local cache.
+A local AI subscription and usage dashboard for Linux. The Qt Quick desktop app and Rich terminal dashboard share a cache. Codex, Claude Code and OpenCode Go fit together in the default window. Add other providers from Settings.
+
+![TST Pulse desktop in demo mode](docs/desktop-demo.png)
+
+[Terminal demo](docs/terminal-demo.svg) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## Install
 
-Run `./install.sh` on Linux with Python 3.10 or later. The installer uses a user-local virtual environment, reuses compatible system packages where available and installs missing dependencies without root. Launch **TST Pulse** from the KDE application menu or run `~/.local/bin/tst-pulse`. Add `~/.local/bin` to your shell PATH if needed.
+Run `./install.sh` with Python 3.10 or later. It uses a user-local virtual environment and installs missing Python dependencies without root. Open **TST Pulse** in your desktop menu or run `~/.local/bin/tst-pulse`. Add `~/.local/bin` to your PATH if needed.
 
-Run `./uninstall.sh` or the installed `~/.local/share/tst-pulse/uninstall.sh` after closing the app. Add `--purge` to remove the dashboard's settings and cache.
+Run `./uninstall.sh` or the installed uninstall script after closing the app. Use `--purge` to remove settings, cache, and the local history database.
 
 | Command | Behavior |
 | --- | --- |
-| `tst-pulse` | Launch the desktop dashboard |
-| `tst-pulse --tui` | Terminal dashboard. Press `r` to refresh or `q` to exit |
-| `tst-pulse --once` | Print a single terminal snapshot |
-| `tst-pulse --json` | Print a normalized snapshot with UTC timestamps and nulls for missing fields |
-| `tst-pulse --refresh` | Request a refresh and print the snapshot. Also works with `--json` and `--tui` |
-| `tst-pulse --doctor` | Report local executable paths, versions, connection codes and sanitized diagnostics |
-| `tst-pulse --demo` | Show explicitly labeled sample data. Combine with `--tui`, `--once` or `--json` |
+| `tst-pulse` | Desktop dashboard. Ctrl+R refreshes, Ctrl+H opens history, Ctrl+, opens settings |
+| `tst-pulse --tui` | Terminal dashboard. Press `r` to refresh or `q` to quit |
+| `tst-pulse --once` / `--json` | Print one snapshot. JSON preserves units and missing values |
+| `tst-pulse --refresh` | Request a refresh subject to cooldown and backoff |
+| `tst-pulse --doctor` | Check enabled provider connections with sanitized diagnostics |
+| `tst-pulse --providers` | List adapters and discover CLIs without executing them |
+| `tst-pulse --provider add openrouter` | Add a provider. Also accepts `remove`, `enable`, `disable`, `up`, and `down` |
+| `tst-pulse --history 24h` | Graph local samples in the terminal. Other periods are `7d` and `30d` |
+| `tst-pulse --clear-history` | Clear recorded samples |
+| `tst-pulse --theme Latte` | Save a theme. Mocha is the default, with Macchiato, Frappé, and Latte available |
+| `tst-pulse --demo` | Show deterministic synthetic values. Works with desktop, `--tui`, `--once`, and `--json` |
 
-Desktop shortcuts are Ctrl+R to refresh, Ctrl+, for settings and Ctrl+Q to quit. The close button hides the window when a tray is available. Use **Pin** to keep the window above others. The default monthly prices are USD 20, 20 and 10. The app uses XWayland on KDE when available so it can restore absolute window position. With native Wayland, window placement follows the compositor.
+On desktop, **Pin** keeps the window above others. Closing it hides it to the tray when available. On KDE with XWayland, TST Pulse can restore absolute window position. Native Wayland placement follows the compositor.
 
-## Provider setup
+## Providers
 
-- **Codex** uses `codex app-server` over standard input and output. It selects first-party OpenAI routing for its own subprocess and verifies a ChatGPT account using `account/read` before reading `account/rateLimits/read`. Run `codex login status` or the CLI's `/status` to check your account. [App-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
-- **Claude Code** checks `claude auth status` and invokes the built-in `/usage` in a bounded terminal session with customizations disabled. This requires a CLI with `--safe-mode`, a Claude subscription login and a working directory already trusted in Claude Code. If the default home directory prompts for trust, set `"claude_cwd": "/absolute/path/to/a/trusted-folder"` in the settings file. A trust prompt aborts the read. Claude supplies reset times to the precision shown in its UI and sometimes omits the reset for an inactive five-hour window. [Claude Code CLI commands](https://code.claude.com/docs/en/commands)
-- **OpenCode Go** sends the local Go key to the documented HTTPS usage endpoint. It uses the existing `opencode-go` API entry in OpenCode's XDG data directory or the `OPENCODE_GO_API_KEY` environment variable if supplied. To configure an existing subscription, use OpenCode's provider connection flow. [Go usage endpoint](https://opencode.ai/docs/console/go/#usage)
+| Adapter | Data and authorization | Verification |
+| --- | --- | --- |
+| Codex | ChatGPT rate limits from the installed app-server | Live against native `/status` |
+| Claude Code | Native `/usage` with a personal Pro, Max or Ultra login and a trusted directory | Live against native `/usage` |
+| OpenCode Go | Subscription meters from the Go usage API and OpenCode's existing Go API entry, or `OPENCODE_GO_API_KEY` | Live against the Go endpoint |
+| OpenRouter | Monthly USD usage and remaining budget for the key in `OPENROUTER_API_KEY` | Synthetic fixtures, live pending |
+| OpenRouter Credits | Prepaid USD credit balance using the explicitly supplied `OPENROUTER_MANAGEMENT_KEY` | Synthetic fixtures, live pending |
+| GitHub Copilot | Personal AI-credit usage and net monthly USD from `TST_PULSE_COPILOT_TOKEN` with **Plan: read**. Legacy premium requests are available with `"copilot_report": "premium"` | Synthetic fixtures, live pending |
+| Local Inference | Aggregate input tokens, output tokens and requests from a local file | Synthetic fixtures |
 
-The settings file is `${XDG_CONFIG_HOME:-~/.config}/tst-pulse/config.json`. It can also contain absolute `codex_executable`, `claude_executable` or `opencode_executable` overrides for CLI discovery. Missing CLIs are searched on PATH, then in common user-local and NVM locations. Restart TST Pulse after editing the settings file. Store subscription keys only in their existing credential store or supply them through the process environment.
+OpenRouter key usage measures one key. Credit balance measures the account. GitHub personal billing measures usage billed directly to the individual. Organization and enterprise billing require different access and are outside this adapter. [OpenRouter key API](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) · [OpenRouter credits API](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) · [GitHub billing API](https://docs.github.com/en/rest/billing/usage)
 
-## Refresh and storage
+Gemini CLI exposes `/stats model` interactively. Headless prompting and session-log scraping are outside TST Pulse, and unattended startup with hooks disabled has not been verified. The OpenCode Zen documentation exposes credit information in the console and cost in inference responses. Neither provides a verified read-only balance endpoint for Zen here. [Gemini CLI usage](https://geminicli.com/docs/resources/quota-and-pricing/) · [OpenCode billing](https://opencode.ai/docs/console/billing/)
 
-TST Pulse checks each provider independently every five minutes. Manual refresh has a 30-second cooldown and honors active backoff. Failures retry at increasing intervals up to an hour or at the server's later Retry-After time. Valid data becomes stale after a failed read, after the reported reset passes, or after five minutes and 30 seconds without an update. Stale rows carry an asterisk and show the last known percentage. A missing reading appears as an em dash.
+For **Local Inference**, supply `local-usage.json` under `${XDG_STATE_HOME:-~/.local/state}/tst-pulse/`, with numeric `input_tokens`, `output_tokens`, or `requests` fields. Only aggregate counters are read. The app does not send local prompts to generate metrics. Output counters at a consistent scope, such as totals for one local server.
 
-The cache lives under `${XDG_CACHE_HOME:-~/.cache}/tst-pulse/`. It contains normalized measurements and diagnostics, with private directory and file permissions. Desktop, terminal and diagnostic processes coordinate per provider through local file locks. The app runs without telemetry, background services, listening ports or inference prompts. Demo mode uses in-memory data.
+OpenCode Go's usage endpoint publishes paid-plan meters only. Some free models have separate limits. The Go card labels free-model quota as unavailable because OpenCode publishes no supported remaining-quota or reset feed for those models. Quota notifications apply to the reported Go windows. [Go usage API](https://opencode.ai/docs/console/go/#usage) · [Free model limits](https://opencode.ai/docs/console/models/)
 
-## Tests
+### Claude Code setup
 
-With the dependencies installed, run `python -m unittest discover -s tests -v`.
+Run `tst-pulse --claude-workspace` to prepare an empty, private directory and print the native command. Open it yourself and decide whether to trust that directory in Claude Code, then exit Claude and refresh TST Pulse. TST Pulse never accepts the trust prompt. An existing v0.1.0 `claude_cwd` continues to work. Use `--use-claude-workspace` to select the dedicated directory instead.
+
+Claude sometimes omits a reset for an inactive five-hour window and rounds displayed reset times. TST Pulse shows the precision provided by the native panel. Managed Claude deployments are kept out of automated PTY reads. [Claude Code commands](https://code.claude.com/docs/en/commands) · [Claude Code managed settings](https://code.claude.com/docs/en/managed-settings)
+
+## History and costs
+
+Snapshots refresh independently, usually every five minutes. Manual refresh has a 30-second cooldown. Failures back off and preserve last known values. A stale row carries an asterisk. An unknown reading appears as an em dash.
+
+Open **Usage history** to see a provider's measurements across 24 hours, seven days, or thirty days. Graphs represent sampled readings. Changes in quota percentages are never converted into token counts. Desktop notifications report quota threshold crossings at 75%, 90%, and 100% and confirmed resets. They deduplicate across restarts. An initial observation establishes the notification baseline.
+
+The footer totals configured monthly subscription prices. API spending and prepaid balances appear separately in their provider cards. Defaults and cached quota data from v0.1.0 migrate in place.
+
+## Develop
+
+Run `python -m unittest discover -s tests -v`. The settings file is `${XDG_CONFIG_HOME:-~/.config}/tst-pulse/config.json`. Absolute `codex_executable`, `claude_executable`, and `opencode_executable` overrides are available for local installs. See [the release checklist](CONTRIBUTING.md#release-review).

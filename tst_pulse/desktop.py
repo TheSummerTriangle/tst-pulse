@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 import sys
+import sqlite3
+import time
 
 from PySide6.QtCore import QObject, Property, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QFont, QIcon
@@ -8,7 +10,12 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import storage
-from .model import PROVIDERS, label, latest_update, usage_color
+from .engine import subscription_total
+from .history import retention
+from .model import ProviderError, label, latest_update, metric_text
+from .process import executable
+from .providers import PROVIDERS, configured
+from .theme import PALETTES, palette
 
 UI = Path(__file__).parent / "ui"
 
@@ -17,6 +24,7 @@ class Controller(QObject):
     changed = Signal()
     noticeChanged = Signal()
     pinnedChanged = Signal()
+    settingsChanged = Signal()
 
     def __init__(self, engine):
         super().__init__()
@@ -25,6 +33,16 @@ class Controller(QObject):
         self.message = ""
         self.on_top = bool(engine.settings.get("pinned", False))
         self.window = None
+        self.tray = None
+        self.next_notice = 0
+        self.last_history_error = ""
+        self.current_theme = palette(engine.settings)
+        self.provider_catalog = self.catalog()
+        if self.engine.history:
+            try:
+                self.engine.history.prune(retention(self.engine.settings))
+            except (OSError, sqlite3.Error):
+                self.engine.history_error = "Local history could not be pruned."
         self.timer = QTimer(self, interval=1000)
         self.timer.timeout.connect(self.tick)
         self.notice_timer = QTimer(self, interval=4500, singleShot=True)
@@ -38,7 +56,7 @@ class Controller(QObject):
 
     @Property(str, notify=changed)
     def updated(self):
-        return latest_update(self.data)
+        return "12:00 UTC" if self.demo else latest_update(self.data)
 
     @Property(bool, constant=True)
     def demo(self):
@@ -52,24 +70,169 @@ class Controller(QObject):
     def pinned(self):
         return self.on_top
 
+    @Property(str, notify=changed)
+    def subscriptionTotal(self):
+        return f"${subscription_total(self.data):g}/mo"
+
+    @Property("QVariantMap", notify=settingsChanged)
+    def colors(self):
+        return self.current_theme
+
+    @Property("QStringList", constant=True)
+    def themes(self):
+        return list(PALETTES)
+
+    @Property(str, notify=settingsChanged)
+    def themeName(self):
+        return next(name for name, colors in PALETTES.items() if colors == self.current_theme)
+
+    @Property(int, notify=settingsChanged)
+    def retentionDays(self):
+        return retention(self.engine.settings)
+
+    @Property(bool, notify=settingsChanged)
+    def notifications(self):
+        return self.engine.settings.get("notifications", True) is True
+
+    def catalog(self):
+        entries = configured(self.engine.settings)
+        if self.demo:
+            return []
+        order = {row["id"]: index for index, row in enumerate(entries)}
+        enabled = {row["id"]: row["enabled"] for row in entries}
+        prices = self.engine.settings.get("prices")
+        prices = prices if isinstance(prices, dict) else {}
+        rows = []
+        for key, provider in PROVIDERS.items():
+            available = provider.transport
+            if provider.cli:
+                try:
+                    _, location = executable(provider.cli, self.engine.settings)
+                    available += " · " + location
+                except ProviderError:
+                    available += f" · {provider.cli} unavailable"
+            price = prices.get(key)
+            if type(price) not in (float, int) or not 0 <= price <= 9999:
+                price = provider.price
+            rows.append({"id": key, "name": provider.name, "enabled": enabled.get(key, False),
+                         "added": key in order, "index": order.get(key, len(order)), "price": price,
+                         "auth": provider.authentication, "transport": available,
+                         "verification": provider.verification})
+        return sorted(rows, key=lambda row: row["index"])
+
+    @Property("QVariantList", notify=settingsChanged)
+    def catalogRows(self):
+        return self.provider_catalog
+
     def tick(self):
+        previous = self.engine.settings
         self.engine.refresh()
-        if self.window is not None and not self.window.isVisible():
+        if previous is not self.engine.settings:
+            self.sync_settings()
+        self.deliver_notices()
+        if self.engine.history_error != self.last_history_error:
+            self.last_history_error = self.engine.history_error
+            self.set_notice(self.last_history_error)
+        if self.window is None or self.window.isVisible():
+            self.update_view()
+
+    def deliver_notices(self):
+        now = time.monotonic()
+        if self.tray is None or not self.notifications or now < self.next_notice:
             return
-        self.update_view()
+        self.next_notice = now + 10
+        try:
+            rows = self.engine.history.take_notices(self.engine.enabled())
+        except (OSError, sqlite3.Error):
+            self.engine.history_error = "Local notifications could not be read."
+            return
+        if rows:
+            labels = {}
+            for key, name, event in rows:
+                labels.setdefault((key, name), []).append("reset" if event == "reset" else event + "%")
+            lines = [f"{PROVIDERS[key].name} · {name}: {', '.join(events)}"
+                     for (key, name), events in labels.items()]
+            self.tray.showMessage("TST Pulse", "\n".join(lines), QSystemTrayIcon.Information, 7500)
+
+    def sync_settings(self):
+        self.current_theme = palette(self.engine.settings)
+        self.provider_catalog = self.catalog()
+        self.settingsChanged.emit()
 
     def update_view(self):
         views = self.engine.views()
         for view in views:
-            view["status"], view["tone"] = label(view)
-            for row in view["windows"]:
-                row["value"] = f'{row["used"]:g}%' if row["used"] is not None else "—"
-                row["color"] = usage_color(row["used"])
-                if row["freshness"] == "stale":
-                    row["color"] = "#f9e2af"
+            view["status"], view["tone"] = label(view, self.current_theme)
         if self.data != views:
             self.data = views
             self.changed.emit()
+
+    @Slot(str, str)
+    def providerAction(self, action, key):
+        if self.demo or key not in PROVIDERS:
+            return
+        try:
+            self.engine.change_provider(action, key)
+        except OSError:
+            self.set_notice("Could not save provider settings")
+            return
+        self.sync_settings()
+        self.tick()
+
+    @Slot(str, float)
+    def savePrice(self, key, price):
+        if self.demo or key not in PROVIDERS or PROVIDERS[key].price is None or not 0 <= price <= 9999:
+            return
+        try:
+            path = self.engine.config
+            with storage.lock(path.with_suffix(".lock")):
+                settings = storage.read(path)
+                prices = settings.get("prices")
+                prices = prices if isinstance(prices, dict) else {}
+                settings.update(prices=prices | {key: round(price, 2)})
+                storage.write(path, settings)
+            self.engine.reload()
+        except OSError:
+            self.set_notice("Could not save monthly price")
+            return
+        self.sync_settings()
+        self.update_view()
+
+    @Slot(str, int, bool)
+    def savePreferences(self, theme, days, notifications):
+        if self.demo or theme not in PALETTES or not 0 <= days <= 365:
+            return
+        try:
+            self.engine.configure(theme=theme, retention_days=days, notifications=notifications)
+            self.engine.history.prune(days)
+        except (OSError, sqlite3.Error):
+            self.set_notice("Could not update local preferences")
+        self.sync_settings()
+        self.update_view()
+
+    @Slot()
+    def clearHistory(self):
+        if self.engine.history:
+            try:
+                self.engine.history.clear()
+            except (OSError, sqlite3.Error):
+                self.set_notice("Could not clear local history")
+            else:
+                self.set_notice("Local history cleared")
+
+    @Slot(str, int, result="QVariantList")
+    def history(self, key, days):
+        if self.demo or key not in self.engine.enabled() or days not in (1, 7, 30):
+            return []
+        try:
+            rows = self.engine.history.series(key, days)
+        except (OSError, sqlite3.Error):
+            self.set_notice("Could not read local history")
+            return []
+        for row in rows:
+            value = row["points"][-1][1]
+            row["last"] = f"{value:g}%" if row["unit"] == "percent" else metric_text(value, row["unit"])
+        return rows
 
     def set_notice(self, message):
         self.message = message
@@ -92,21 +255,13 @@ class Controller(QObject):
         self.pinnedChanged.emit()
         self.save()
 
-    @Slot(float, float, float)
-    def savePrices(self, codex, claude, go):
-        prices = dict(zip(PROVIDERS, (round(codex, 2), round(claude, 2), round(go, 2))))
-        if all(0 <= price <= 9999 for price in prices.values()):
-            self.engine.settings["prices"] = prices
-            self.save()
-            self.update_view()
-
     def save(self):
         if self.demo or self.window is None:
             return
         window = self.window
         geometry = {axis: getattr(window, axis)() for axis in ("x", "y", "width", "height")}
         try:
-            storage.update_config(window=geometry, pinned=self.pinned, prices=self.engine.settings.get("prices", {}))
+            storage.update_config(window=geometry, pinned=self.pinned)
         except OSError:
             self.set_notice("Could not save settings")
 
@@ -141,6 +296,7 @@ def run(engine):
 
     controller = Controller(engine)
     qml = QQmlApplicationEngine()
+    controller.setParent(qml)
     qml.rootContext().setContextProperty("pulse", controller)
     qml.load(QUrl.fromLocalFile(str(UI / "Main.qml")))
     if not qml.rootObjects():
@@ -176,6 +332,8 @@ def run(engine):
     tray_available = QSystemTrayIcon.isSystemTrayAvailable()
     if tray_available:
         tray.show()
+        if not controller.demo and QSystemTrayIcon.supportsMessages():
+            controller.tray = tray
     window.setProperty("closeToTray", tray_available)
     window.closing.connect(lambda _event: controller.save())
     if not tray_available:

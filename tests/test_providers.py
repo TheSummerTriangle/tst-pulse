@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 
-from tst_pulse import claude, codex, opencode
+from tst_pulse import claude, codex, opencode, http
 from tst_pulse.model import ProviderError, Usage, percentage, timestamp
 from tst_pulse.process import command
 
@@ -97,9 +97,9 @@ class GoTests(unittest.TestCase):
 
     def test_retry_after_http_date(self):
         now = datetime(2030, 1, 1, tzinfo=timezone.utc)
-        self.assertEqual(opencode.retry_delay("Tue, 01 Jan 2030 00:02:00 GMT", now), 120)
-        self.assertEqual(opencode.retry_delay("invalid", now), 0)
-        self.assertIsNone(opencode.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.com"))
+        self.assertEqual(http.retry_delay("Tue, 01 Jan 2030 00:02:00 GMT", now), 120)
+        self.assertEqual(http.retry_delay("invalid", now), 0)
+        self.assertIsNone(http.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.com"))
 
     @patch.object(opencode, "api_key", return_value="synthetic-test-value")
     @patch("urllib.request.build_opener")

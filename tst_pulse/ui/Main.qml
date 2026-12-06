@@ -11,6 +11,14 @@ ApplicationWindow {
     minimumHeight: 390
     color: base
     font.family: "JetBrains Mono"
+    palette.window: mantle
+    palette.base: base
+    palette.button: surface
+    palette.text: ink
+    palette.windowText: ink
+    palette.buttonText: ink
+    palette.highlight: blue
+    palette.highlightedText: base
     flags: Qt.Window | (pulse.pinned ? Qt.WindowStaysOnTopHint : 0)
     property bool closeToTray: false
     onClosing: function(event) {
@@ -20,14 +28,14 @@ ApplicationWindow {
         }
     }
 
-    readonly property color base: "#1e1e2e"
-    readonly property color mantle: "#181825"
-    readonly property color surface: "#313244"
-    readonly property color border: "#38394c"
-    readonly property color ink: "#cdd6f4"
-    readonly property color muted: "#a6adc8"
-    readonly property color overlay: "#6c7086"
-    readonly property color blue: "#89b4fa"
+    readonly property color base: pulse.colors.base
+    readonly property color mantle: pulse.colors.mantle
+    readonly property color surface: pulse.colors.surface
+    readonly property color border: pulse.colors.border
+    readonly property color ink: pulse.colors.text
+    readonly property color muted: pulse.colors.muted
+    readonly property color overlay: pulse.colors.overlay
+    readonly property color blue: pulse.colors.blue
     readonly property bool compact: width < 405
 
     component ActionButton: Button {
@@ -56,6 +64,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "Ctrl+R"; onActivated: pulse.refresh() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+    Shortcut { sequence: "Ctrl+H"; onActivated: history.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     header: Rectangle {
@@ -66,18 +75,20 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: window.compact ? 14 : 20
             anchors.rightMargin: window.compact ? 14 : 20
-            spacing: 10
+            spacing: window.compact ? 6 : 10
             Image {
                 source: "tst-pulse.svg"
                 sourceSize.width: 96
                 sourceSize.height: 96
-                Layout.preferredWidth: 46
-                Layout.preferredHeight: 46
+                Layout.preferredWidth: window.compact ? 40 : 46
+                Layout.preferredHeight: window.compact ? 40 : 46
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
                 Text {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: "TST RESEARCH"
                     color: window.blue
                     font.pixelSize: 9
@@ -85,6 +96,8 @@ ApplicationWindow {
                     font.letterSpacing: 1.7
                 }
                 Text {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: "TST Pulse"
                     color: window.ink
                     font.pixelSize: window.compact ? 20 : 25
@@ -103,6 +116,11 @@ ApplicationWindow {
                 Accessible.name: "Always on top"
                 Accessible.description: pulse.pinned ? "On" : "Off"
                 onClicked: pulse.togglePinned()
+            }
+            ActionButton {
+                text: "▤"
+                Accessible.name: "Usage history"
+                onClicked: history.open()
             }
             ActionButton {
                 text: "⚙"
@@ -130,7 +148,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
-                text: pulse.notice || "Used  /  Resets in"
+                text: pulse.notice || pulse.subscriptionTotal + " subscriptions"
                 color: pulse.notice ? window.blue : window.muted
                 font.pixelSize: 11
             }
@@ -148,6 +166,22 @@ ApplicationWindow {
             width: scroll.availableWidth
             spacing: 10
             Item { Layout.preferredHeight: 6 }
+
+            Text {
+                Layout.leftMargin: 20
+                Layout.rightMargin: 20
+                Layout.fillWidth: true
+                visible: pulse.providers.length === 0
+                text: "No enabled providers"
+                color: window.muted
+                font.pixelSize: 13
+            }
+            ActionButton {
+                Layout.leftMargin: 20
+                visible: pulse.providers.length === 0 && !pulse.demo
+                text: "Add provider"
+                onClicked: { settings.open(); settingsTab.currentIndex = 1 }
+            }
 
             Repeater {
                 model: pulse.providers.length
@@ -209,8 +243,10 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             Layout.bottomMargin: 3
-                            text: (card.provider.account ? card.provider.account + "  ·  " : "")
-                                  + "$" + card.provider.price + "/mo"
+                            visible: text.length > 0
+                            text: [card.provider.account, typeof card.provider.price === "number" ? "$" + card.provider.price + "/mo" : "",
+                                   card.provider.verification === "live verification pending" && card.provider.connection !== "connected"
+                                   ? "Live verification pending" : ""].filter(Boolean).join("  ·  ")
                             color: window.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -242,7 +278,7 @@ ApplicationWindow {
                                     radius: 2.5
                                     color: window.surface
                                     Rectangle {
-                                        width: parent.width * (meter.usage.used === null ? 0 : meter.usage.used / 100)
+                                        width: parent.width * (typeof meter.usage.used === "number" ? meter.usage.used / 100 : 0)
                                         height: parent.height
                                         radius: parent.radius
                                         color: meter.usage.color
@@ -251,8 +287,8 @@ ApplicationWindow {
                                 Text {
                                     Layout.preferredWidth: 45
                                     horizontalAlignment: Text.AlignRight
-                                    text: meter.usage.value
-                                    color: meter.usage.used === null ? window.muted : meter.usage.color
+                                    text: meter.usage.display
+                                    color: typeof meter.usage.used === "number" ? meter.usage.color : window.muted
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                 }
@@ -266,12 +302,41 @@ ApplicationWindow {
                             }
                         }
 
+                        Repeater {
+                            model: card.provider.metrics
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name + (modelData.freshness === "stale" ? " *" : "")
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 11
+                                    color: window.ink
+                                }
+                                Text {
+                                    text: modelData.display
+                                    font.pixelSize: 12
+                                    color: modelData.color
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: card.provider.unavailable_metrics.length > 0
+                            text: card.provider.unavailable_metrics.join(", ") + " · unavailable"
+                            color: window.muted
+                            font.pixelSize: 10
+                            wrapMode: Text.Wrap
+                        }
+
                         Text {
                             Layout.fillWidth: true
                             visible: text.length > 0
-                            text: card.provider.error || (card.provider.windows.some(row => row.freshness === "stale")
-                                                         ? "* Last known usage" : "")
-                            color: card.provider.error ? "#f38ba8" : "#f9e2af"
+                            text: card.provider.error || (card.provider.windows.concat(card.provider.metrics)
+                                                          .some(row => row.freshness === "stale") ? "* Last known usage" : "")
+                            color: card.provider.error ? pulse.colors.red : pulse.colors.yellow
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
                         }
@@ -285,47 +350,291 @@ ApplicationWindow {
 
     Popup {
         id: settings
+        objectName: "pulseSettings"
         anchors.centerIn: Overlay.overlay
-        width: Math.min(350, window.width - 30)
+        width: Math.min(445, window.width - 24)
+        height: Math.min(505, window.height - 24)
         modal: true
-        padding: 17
-        background: Rectangle { color: window.mantle; radius: 10; border.color: window.border }
+        padding: 14
+        background: Rectangle { color: window.mantle; radius: 11; border.color: window.border }
         onAboutToShow: {
-            codexPrice.text = pulse.providers[0].price
-            claudePrice.text = pulse.providers[1].price
-            goPrice.text = pulse.providers[2].price
+            settingsTab.currentIndex = 0
+            themeBox.currentIndex = Math.max(0, pulse.themes.indexOf(pulse.themeName))
+            keepDays.value = pulse.retentionDays
+            alerts.checked = pulse.notifications
         }
 
-        component PriceField: TextField {
-            Layout.preferredWidth: 84
-            color: window.ink
-            selectByMouse: true
-            validator: DoubleValidator { bottom: 0; top: 9999; decimals: 2; locale: "C"; notation: DoubleValidator.StandardNotation }
-            background: Rectangle { color: window.surface; radius: 6 }
-            font.pixelSize: 12
-        }
-        component PriceLabel: Text {
-            Layout.fillWidth: true
-            color: window.ink
-            font.pixelSize: 12
-        }
         contentItem: ColumnLayout {
-            spacing: 11
-            Text { text: "Monthly prices · USD"; color: window.blue; font.pixelSize: 15; font.weight: Font.DemiBold }
-            RowLayout { PriceLabel { text: "Codex" } PriceField { id: codexPrice; Accessible.name: "Codex price" } }
-            RowLayout { PriceLabel { text: "Claude Code" } PriceField { id: claudePrice; Accessible.name: "Claude Code price" } }
-            RowLayout { PriceLabel { text: "OpenCode Go" } PriceField { id: goPrice; Accessible.name: "OpenCode Go price" } }
+            spacing: 10
+            TabBar {
+                id: settingsTab
+                Layout.fillWidth: true
+                TabButton { text: "Preferences" }
+                TabButton { text: "Providers" }
+            }
+
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: settingsTab.currentIndex
+
+                ColumnLayout {
+                    spacing: 12
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: "Theme"; color: window.ink }
+                        ComboBox { id: themeBox; model: pulse.themes; enabled: !pulse.demo }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: "History retention (days)"; color: window.ink; wrapMode: Text.Wrap }
+                        SpinBox { id: keepDays; from: 0; to: 365; editable: true; enabled: !pulse.demo }
+                    }
+                    CheckBox { id: alerts; text: "Quota and reset notifications"; enabled: !pulse.demo }
+                    ActionButton {
+                        text: "Clear local history"
+                        enabled: !pulse.demo
+                        onClicked: confirmClear.open()
+                    }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        Layout.alignment: Qt.AlignRight
+                        ActionButton { text: "Close"; onClicked: settings.close() }
+                        ActionButton {
+                            text: "Save"
+                            active: true
+                            enabled: !pulse.demo
+                            onClicked: {
+                                pulse.savePreferences(themeBox.currentText, keepDays.value, alerts.checked)
+                                settings.close()
+                            }
+                        }
+                    }
+                }
+
+                ScrollView {
+                    id: providerScroll
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ColumnLayout {
+                        width: providerScroll.availableWidth
+                        spacing: 8
+                        Repeater {
+                            model: pulse.catalogRows
+                            delegate: Rectangle {
+                                id: providerCard
+                                required property var modelData
+                                Layout.fillWidth: true
+                                height: controls.implicitHeight + 16
+                                radius: 8
+                                color: window.base
+                                border.color: window.border
+                                ColumnLayout {
+                                    id: controls
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 8
+                                    spacing: 5
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: providerCard.modelData.name
+                                        color: window.ink
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        color: window.muted
+                                        font.pixelSize: 10
+                                        wrapMode: Text.Wrap
+                                        text: providerCard.modelData.auth + " · " + providerCard.modelData.transport
+                                              + (providerCard.modelData.verification === "live verification pending"
+                                                 ? " · Live verification pending" : "")
+                                    }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        ActionButton {
+                                            visible: !providerCard.modelData.added
+                                            text: "Add provider"
+                                            onClicked: pulse.providerAction("add", providerCard.modelData.id)
+                                        }
+                                        ActionButton {
+                                            visible: providerCard.modelData.added
+                                            text: providerCard.modelData.enabled ? "Disable" : "Enable"
+                                            onClicked: pulse.providerAction(providerCard.modelData.enabled ? "disable" : "enable",
+                                                                            providerCard.modelData.id)
+                                        }
+                                        ActionButton {
+                                            visible: providerCard.modelData.added
+                                            text: "↑"
+                                            Accessible.name: "Move provider up"
+                                            onClicked: pulse.providerAction("up", providerCard.modelData.id)
+                                        }
+                                        ActionButton {
+                                            visible: providerCard.modelData.added
+                                            text: "↓"
+                                            Accessible.name: "Move provider down"
+                                            onClicked: pulse.providerAction("down", providerCard.modelData.id)
+                                        }
+                                        ActionButton {
+                                            visible: providerCard.modelData.added
+                                            text: "Remove"
+                                            onClicked: pulse.providerAction("remove", providerCard.modelData.id)
+                                        }
+                                        TextField {
+                                            visible: providerCard.modelData.added && typeof providerCard.modelData.price === "number"
+                                            width: 63
+                                            height: 32
+                                            color: window.ink
+                                            Accessible.name: providerCard.modelData.name + " monthly price in USD"
+                                            text: typeof providerCard.modelData.price === "number" ? String(providerCard.modelData.price) : ""
+                                            validator: DoubleValidator { bottom: 0; top: 9999; decimals: 2; locale: "C" }
+                                            selectByMouse: true
+                                            onEditingFinished: {
+                                                if (acceptableInput && Number(text) !== providerCard.modelData.price)
+                                                    pulse.savePrice(providerCard.modelData.id, Number(text))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: confirmClear
+        anchors.centerIn: Overlay.overlay
+        title: "Clear local usage history?"
+        modal: true
+        standardButtons: Dialog.Cancel | Dialog.Yes
+        onAccepted: pulse.clearHistory()
+    }
+
+    Popup {
+        id: history
+        objectName: "pulseHistory"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(445, window.width - 24)
+        height: Math.min(490, window.height - 24)
+        modal: true
+        padding: 14
+        property var series: []
+        property var keys: []
+        property var names: []
+        function load() {
+            const key = keys[historyProvider.currentIndex]
+            series = key ? pulse.history(key, [1, 7, 30][historyPeriod.currentIndex]) : []
+        }
+        onAboutToShow: {
+            keys = pulse.providers.map(provider => provider.id)
+            names = pulse.providers.map(provider => provider.name)
+            historyProvider.currentIndex = keys.length ? 0 : -1
+            load()
+        }
+        background: Rectangle { color: window.mantle; radius: 11; border.color: window.border }
+        contentItem: ColumnLayout {
+            spacing: 10
             RowLayout {
-                Layout.alignment: Qt.AlignRight
-                ActionButton { text: "Cancel"; onClicked: settings.close() }
-                ActionButton {
-                    text: "Save"
-                    active: true
-                    enabled: codexPrice.acceptableInput && claudePrice.acceptableInput && goPrice.acceptableInput
-                    opacity: enabled ? 1 : 0.45
-                    onClicked: {
-                        pulse.savePrices(Number(codexPrice.text), Number(claudePrice.text), Number(goPrice.text))
-                        settings.close()
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: "Usage history"; color: window.ink; font.pixelSize: 15 }
+                ActionButton { text: "Close"; onClicked: history.close() }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                ComboBox {
+                    id: historyProvider
+                    Layout.fillWidth: true
+                    model: history.names
+                    onActivated: history.load()
+                }
+                ComboBox {
+                    id: historyPeriod
+                    model: ["24 hours", "Seven days", "Thirty days"]
+                    currentIndex: 1
+                    onActivated: history.load()
+                }
+            }
+            Text {
+                visible: history.series.length === 0
+                text: pulse.demo ? "Demo samples stay out of history." : "No samples in this period."
+                color: window.muted
+                font.pixelSize: 12
+            }
+            ScrollView {
+                id: historyScroll
+                clip: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ColumnLayout {
+                    width: historyScroll.availableWidth
+                    spacing: 10
+                    Repeater {
+                        model: history.series
+                        delegate: Rectangle {
+                            id: chartCard
+                            required property var modelData
+                            Layout.fillWidth: true
+                            height: 94
+                            radius: 8
+                            color: window.base
+                            border.color: window.border
+                            RowLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                Text { Layout.fillWidth: true; text: chartCard.modelData.name; color: window.ink }
+                                Text { text: chartCard.modelData.last; color: window.blue }
+                            }
+                            Canvas {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 9
+                                height: 48
+                                Component.onCompleted: requestPaint()
+                                onWidthChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    ctx.strokeStyle = window.border
+                                    for (const line of [4, height / 2, height - 4]) {
+                                        ctx.beginPath()
+                                        ctx.moveTo(2, line)
+                                        ctx.lineTo(width - 2, line)
+                                        ctx.stroke()
+                                    }
+                                    const row = chartCard.modelData
+                                    const top = row.unit === "percent" ? 100 : Math.max(row.peak, 0.000001)
+                                    ctx.strokeStyle = window.blue
+                                    ctx.fillStyle = window.blue
+                                    ctx.lineWidth = 2
+                                    let previous = null
+                                    for (const point of row.points) {
+                                        const x = 2 + point[0] * (width - 4)
+                                        const y = height - 4 - point[1] / top * (height - 8)
+                                        if (previous && point[0] - previous[0] <= 0.10) {
+                                            ctx.beginPath()
+                                            ctx.moveTo(previous[1], previous[2])
+                                            ctx.lineTo(x, y)
+                                            ctx.stroke()
+                                        }
+                                        ctx.beginPath()
+                                        ctx.arc(x, y, 2, 0, 2 * Math.PI)
+                                        ctx.fill()
+                                        previous = [point[0], x, y]
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
