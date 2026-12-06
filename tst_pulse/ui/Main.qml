@@ -43,9 +43,9 @@ ApplicationWindow {
     component ActionButton: Button {
         id: control
         property bool active: false
-        implicitHeight: 32
-        leftPadding: 9
-        rightPadding: 9
+        implicitHeight: 31
+        leftPadding: window.compact ? 6 : 9
+        rightPadding: window.compact ? 6 : 9
         topPadding: 4
         bottomPadding: 4
         font.pixelSize: 12
@@ -72,7 +72,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     header: Rectangle {
-        height: 90
+        height: window.compact ? 64 : 75
         color: window.mantle
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.border }
         RowLayout {
@@ -93,15 +93,6 @@ ApplicationWindow {
                 Text {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: "TST RESEARCH"
-                    color: window.blue
-                    font.pixelSize: 9
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.7
-                }
-                Text {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
                     text: "TST Pulse"
                     color: window.ink
                     font.pixelSize: window.compact ? 20 : 25
@@ -111,7 +102,7 @@ ApplicationWindow {
             }
             ActionButton {
                 text: pulse.options.paused ? "Paused" : (window.compact ? "↻" : "↻ Refresh")
-                Accessible.name: "Refresh usage"
+                Accessible.name: pulse.options.paused ? "Resume monitoring" : "Refresh usage"
                 onClicked: pulse.options.paused ? pulse.toggleOption("paused") : pulse.refresh()
             }
             ActionButton {
@@ -142,7 +133,7 @@ ApplicationWindow {
 
     footer: Rectangle {
         color: window.mantle
-        height: 46
+        height: 38
         Rectangle { width: parent.width; height: 1; color: window.border }
         RowLayout {
             anchors.fill: parent
@@ -180,6 +171,7 @@ ApplicationWindow {
                 Layout.leftMargin: 18
                 Layout.rightMargin: 18
                 Layout.topMargin: 10
+                visible: pulse.providers.length > 0
                 text: pulse.options.paused ? "Monitoring paused" : pulse.recommendation
                 wrapMode: Text.Wrap
                 color: window.blue
@@ -191,7 +183,7 @@ ApplicationWindow {
                 Layout.rightMargin: 20
                 Layout.fillWidth: true
                 visible: pulse.providers.length === 0
-                text: "No enabled providers"
+                text: "Choose a provider to start monitoring."
                 color: window.muted
                 font.pixelSize: 13
             }
@@ -583,7 +575,7 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             Text {
                 Layout.fillWidth: true
-                text: "Choose providers to monitor. TST Pulse uses your existing logins."
+                text: "Choose the services you use. Connect your account in its own app when needed."
                 wrapMode: Text.Wrap
                 color: window.ink
             }
@@ -598,7 +590,7 @@ ApplicationWindow {
                 }
             }
             ActionButton {
-                text: "Get started"
+                text: onboarding.selected.length > 0 ? "Start monitoring" : "Open dashboard"
                 onClicked: { pulse.finishOnboarding(onboarding.selected); onboarding.close() }
             }
         }

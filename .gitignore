@@ -6,3 +6,12 @@ dist/
 *.egg-info/
 .env
 .env.*
+
+# Local measurements, settings and credentials
+*.sqlite3
+*.sqlite3-*
+.auth*
+auth.json
+credentials.json
+config.json
+*.tar.gz

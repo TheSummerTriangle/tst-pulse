@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0
+
+- Refined compact layouts, keyboard hints, and manual snapshot labels.
+- Finalized the Linux desktop, terminal, and optional Plasma 6 packages.
+- Prepared a separate public release with manual Claude Code snapshots.
+
 ## 0.9.0-rc.1
 
 - Added quota-aware recommendations, conservative forecasts, account aliases, DeepSeek balances, and first-launch provider selection.

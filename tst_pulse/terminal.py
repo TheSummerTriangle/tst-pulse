@@ -78,11 +78,13 @@ def dashboard(views, width, *, demo=False, interactive=False, notice="", colors=
         updated = "12:00 UTC"
     else:
         updated = latest_update(views)
-    footer = f"Updated {updated}  ·  ${subscription_total(views):g}/mo subscriptions"
+    footer = f"Updated {updated}  ·  ${subscription_total(views):g}/mo"
+    if not compact:
+        footer += " subscriptions"
     if any(row["freshness"] == "stale" for view in views for row in view["windows"] + view["metrics"]):
         footer += "  ·  * last known"
     if interactive:
-        footer += "  ·  r refresh  p pause  q quit"
+        footer += ("\nr refresh   p pause   q quit" if compact else "  ·  r refresh  p pause  q quit")
     if notice:
         footer += f"  ·  {notice}"
     panels.append(Text(footer, muted))

@@ -167,12 +167,13 @@ def main():
                 engine.refresh()
                 engine.wait()
                 views = engine.views()
+                recommendation = engine.recommendation(views)
                 if engine.settings.get("privacy"):
                     from .providers import identity
                     for view in views:
                         view["id"] = identity(view["id"])
                 print(json.dumps({"demo": args.demo, "subscription_monthly_usd": subscription_total(views),
-                                  "providers": views, "recommendation": engine.recommendation(views)}, indent=2))
+                                  "providers": views, "recommendation": recommendation}, indent=2))
             elif args.tui or args.once or args.refresh:
                 from .terminal import show
                 show(engine, interactive=args.tui)

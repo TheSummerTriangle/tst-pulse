@@ -100,6 +100,8 @@ def latest_update(views):
 def label(view, colors):
     if view["refreshing"]:
         return "Refreshing", colors["blue"]
+    if view["connection"] == "manual" and view["freshness"] == "live":
+        return "Snapshot", colors["blue"]
     name, tone = {
         "live": ("Live", "green"),
         "stale": ("Stale", "yellow"),
