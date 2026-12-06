@@ -98,6 +98,11 @@ def latest_update(views):
 
 
 def label(view, colors):
+    health = view["health"]
+    if health in ("Exhausted", "Disconnected"):
+        return health, colors["red"]
+    if health in ("Approaching limit", "Reset soon"):
+        return health, colors["yellow"]
     if view["refreshing"]:
         return "Refreshing", colors["blue"]
     if view["connection"] == "manual" and view["freshness"] == "live":
@@ -106,6 +111,6 @@ def label(view, colors):
         "live": ("Live", "green"),
         "stale": ("Stale", "yellow"),
         "unavailable": ("Unavailable", "red"),
-        "demo": ("Demo", "blue"),
+        "demo": ("Available", "green") if health == "Available" else ("Usage reported", "blue"),
     }[view["freshness"]]
     return name, colors[tone]

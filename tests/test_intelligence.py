@@ -17,7 +17,7 @@ class IntelligenceTests(unittest.TestCase):
 
     def test_recommendation_preferences_never_select_exhausted(self):
         views = [{"id":"a","name":"A","health":"Exhausted"}, {"id":"b","name":"B","health":"Available","reason":"Fresh."}]
-        self.assertEqual(recommend(views, "a"), "B · Fresh.")
+        self.assertEqual(recommend(views, "a"), "Recommended: B. Fresh.")
 
     def test_forecast_requires_stable_same_cycle_samples(self):
         reset = DEMO_NOW + 3600

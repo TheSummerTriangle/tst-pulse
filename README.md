@@ -55,7 +55,7 @@ Gemini CLI exposes `/stats model` interactively. Headless prompting and session-
 
 For **Local Inference**, supply `local-usage.json` under `${XDG_STATE_HOME:-~/.local/state}/tst-pulse/`, with numeric `input_tokens`, `output_tokens`, or `requests` fields. Only aggregate counters are read. The app does not send local prompts to generate metrics. Output counters at a consistent scope, such as totals for one local server.
 
-OpenCode Go's usage endpoint publishes paid-plan meters only. Some free models have separate limits. The Go card labels free-model quota as unavailable because OpenCode publishes no supported remaining-quota or reset feed for those models. Quota notifications apply to the reported Go windows. [Go usage API](https://opencode.ai/docs/console/go/#usage) · [Free model limits](https://opencode.ai/docs/console/models/)
+OpenCode Go's usage endpoint publishes paid-plan meters only. Some free models have separate limits. Free-model quota is listed as unavailable in provider settings and diagnostics because OpenCode publishes no supported remaining-quota or reset feed for those models. Quota notifications apply to the reported Go windows. [Go usage API](https://opencode.ai/docs/console/go/#usage) · [Free model limits](https://opencode.ai/docs/console/models/)
 
 ### Accounts and authentication
 

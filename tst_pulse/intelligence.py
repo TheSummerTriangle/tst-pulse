@@ -65,9 +65,9 @@ def recommend(views, preferred=None):
     available = [view for view in views if view["health"] in ("Available", "Approaching limit")]
     for view in available:
         if view["id"] == preferred:
-            return f'{view["name"]} · preferred. {view["reason"]}'
+            return f'Recommended: {view["name"]} (preferred). {view["reason"]}'
     for health in ("Available", "Approaching limit"):
         for view in available:
             if view["health"] == health:
-                return f'{view["name"]} · {view["reason"]}'
+                return f'Recommended: {view["name"]}. {view["reason"]}'
     return "No provider has confirmed allowance."

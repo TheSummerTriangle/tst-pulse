@@ -23,17 +23,6 @@ Item {
     readonly property int inset: panel || appearance.outerOpacity > 0 || appearance.outerBorder ? 8 : 0
     readonly property int contentHeight: Math.ceil(content.implicitHeight + 2 * inset)
 
-    function statusColor(provider) {
-        if (provider.health === "Exhausted" || provider.health === "Disconnected")
-            return colors.red || "#f38ba8"
-        if (provider.freshness === "stale" || provider.health === "Reset soon"
-                || provider.health === "Approaching limit")
-            return colors.yellow || "#f9e2af"
-        if (provider.health === "Available")
-            return colors.green || "#a6e3a1"
-        return muted
-    }
-
     component Caption: Text {
         color: pane.muted
         font.pixelSize: Math.round(11 * pane.textScale)
@@ -56,18 +45,22 @@ Item {
             border.color: pane.colors.border || "#38394c"
         }
 
-        ScrollView {
+        Flickable {
             id: scroll
+            objectName: "usageScroll"
             anchors.fill: parent
             anchors.margins: pane.inset
             clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical.policy: contentHeight > availableHeight ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+            contentWidth: width
+            contentHeight: content.implicitHeight
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { id: scrollbar }
 
             ColumnLayout {
                 id: content
-                width: Math.floor(scroll.availableWidth)
+                // Reserve the scrollbar gutter at every height so appearance and wrapping stay stable.
+                width: Math.max(0, Math.floor(scroll.width - scrollbar.implicitWidth))
                 spacing: pane.appearance.cardSpacing
 
                 RowLayout {
@@ -85,7 +78,7 @@ Item {
                     }
                     Caption {
                         visible: pane.demo || pane.paused
-                        text: pane.demo ? "Demo data" : "Paused"
+                        text: pane.demo && pane.paused ? "Demo data (paused)" : pane.demo ? "Demo data" : "Paused"
                     }
                 }
 
@@ -97,6 +90,7 @@ Item {
 
                 GridLayout {
                     id: cards
+                    visible: pane.providers.length > 0
                     Layout.fillWidth: true
                     columns: content.width >= 560 * pane.textScale && pane.providers.length > 1 ? 2 : 1
                     columnSpacing: pane.appearance.cardSpacing
@@ -109,6 +103,7 @@ Item {
                             id: card
                             required property var modelData
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             Layout.preferredWidth: 1
                             Layout.alignment: Qt.AlignTop
                             padding: pane.appearance.cardPadding
@@ -129,26 +124,20 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 6
 
-                                    Rectangle {
-                                        visible: pane.appearance.showStatus
-                                        implicitWidth: 6
-                                        implicitHeight: width
-                                        radius: width / 2
-                                        color: pane.statusColor(card.modelData)
-                                        Accessible.role: Accessible.StaticText
-                                        Accessible.name: card.modelData.health
-                                            + (card.modelData.freshness === "stale" ? ", stale readings" : "")
-                                        HoverHandler { id: statusHover }
-                                        ToolTip.visible: statusHover.hovered
-                                        ToolTip.text: Accessible.name
-                                    }
-
                                     Caption {
                                         Layout.fillWidth: true
                                         text: card.modelData.name
                                         color: pane.ink
                                         font.pixelSize: Math.round(13 * pane.textScale)
                                         font.weight: Font.DemiBold
+                                    }
+
+                                    Caption {
+                                        visible: pane.appearance.showStatus
+                                        Layout.maximumWidth: Math.floor(card.availableWidth * 0.45)
+                                        horizontalAlignment: Text.AlignRight
+                                        color: pane.colors[card.modelData.status_tone] || card.modelData.status_color
+                                        text: card.modelData.status
                                     }
 
                                     Caption {
@@ -173,17 +162,19 @@ Item {
                                         Caption {
                                             Layout.row: 0
                                             Layout.column: 0
+                                            Layout.columnSpan: meter.stacked || !meter.hasBar ? 2 : 1
                                             Layout.fillWidth: true
-                                            text: meter.modelData.name + (meter.modelData.freshness === "stale" ? "*" : "")
+                                            Layout.minimumWidth: 0
+                                            text: meter.modelData.name + (meter.modelData.freshness === "stale" ? " (stale)" : "")
                                         }
 
                                         Item {
-                                            visible: !meter.stacked || meter.hasBar
+                                            visible: meter.hasBar
                                             Layout.row: meter.stacked ? 1 : 0
                                             Layout.column: meter.stacked ? 0 : 1
                                             Layout.columnSpan: meter.stacked ? 4 : 1
-                                            Layout.fillWidth: meter.stacked
-                                            Layout.preferredWidth: meter.stacked ? 0 : Math.round(meter.width * 0.27)
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: Math.round(60 * pane.textScale)
                                             implicitHeight: pane.appearance.barThickness
                                             Rectangle {
                                                 visible: meter.hasBar
@@ -202,8 +193,6 @@ Item {
                                         Caption {
                                             Layout.row: 0
                                             Layout.column: 2
-                                            Layout.minimumWidth: Math.round(33 * pane.textScale)
-                                            Layout.maximumWidth: meter.width * 0.32
                                             horizontalAlignment: Text.AlignRight
                                             text: meter.modelData.display
                                             color: pane.ink
@@ -212,8 +201,7 @@ Item {
                                         Caption {
                                             Layout.row: 0
                                             Layout.column: 3
-                                            visible: pane.appearance.showCountdowns
-                                            Layout.preferredWidth: Math.round(48 * pane.textScale)
+                                            visible: pane.appearance.showCountdowns && text.length > 0
                                             horizontalAlignment: Text.AlignRight
                                             text: meter.modelData.countdown === "—" ? "" : meter.modelData.countdown
                                             Accessible.name: text ? "Resets in " + text : ""
@@ -221,11 +209,6 @@ Item {
                                     }
                                 }
 
-                                Caption {
-                                    visible: !!card.modelData.note
-                                    Layout.fillWidth: true
-                                    text: card.modelData.note + " unavailable"
-                                }
                             }
                         }
                     }

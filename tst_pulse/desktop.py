@@ -140,7 +140,8 @@ class Controller(QObject):
                          "detected": detected, "kind": provider.kind, "enabled": enabled.get(key, False),
                          "added": key in order, "index": order.get(key, len(order)), "price": price,
                          "auth": provider.authentication, "transport": available,
-                         "verification": provider.verification})
+                         "verification": provider.verification,
+                         "unavailable_metrics": list(provider.unavailable_metrics)})
         return sorted(rows, key=lambda row: row["index"])
 
     @Property("QVariantList", notify=settingsChanged)

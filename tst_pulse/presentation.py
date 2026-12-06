@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from .model import latest_update
+from .model import label, latest_update
 from .providers import definition, identity
 from .theme import PALETTES, palette
 
@@ -14,25 +14,29 @@ def export(engine, *, diagnostics=False):
         from . import __version__
         return {"version": __version__, "providers": [
             {"provider": identity(view["id"]), "connection": view["connection"],
-             "freshness": view["freshness"], "verification": view["verification"]}
+             "freshness": view["freshness"], "verification": view["verification"],
+             "unavailable_metrics": view["unavailable_metrics"]}
             for view in views
         ]}
     fields = ("name", "used", "remaining", "display", "reset_at", "countdown", "color", "fill", "freshness", "estimate")
     colors = palette(engine.settings)
     tones = {color: tone for tone, color in colors.items()}
+    providers = []
+    for view in views:
+        status, status_color = label(view, colors)
+        providers.append({
+            "name": view["name"], "health": view["health"], "freshness": view["freshness"],
+            "accent": view["accent"], "accent_tone": definition(view["id"]).accent, "price": view["price"],
+            "status": status, "status_color": status_color, "status_tone": tones[status_color],
+            "rows": [{key: row[key] for key in fields if key in row} | {"tone": tones[row["color"]]}
+                     for row in view["windows"] + view["metrics"]],
+        })
     return {
         "demo": engine.demo, "colors": colors, "palettes": PALETTES,
         "paused": bool(engine.settings.get("paused")),
         "updated": "12:00 UTC" if engine.demo else latest_update(views),
         "recommendation": engine.recommendation(views),
-        "providers": [
-            {"name": view["name"], "health": view["health"], "freshness": view["freshness"],
-             "accent": view["accent"], "accent_tone": definition(view["id"]).accent, "price": view["price"],
-             "note": " · ".join(view["unavailable_metrics"]),
-             "rows": [{key: row[key] for key in fields if key in row} | {"tone": tones[row["color"]]}
-                      for row in view["windows"] + view["metrics"]]}
-            for view in views
-        ],
+        "providers": providers,
     }
 
 

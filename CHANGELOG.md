@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Let Plasma retain desktop widget dimensions across cache updates, appearance changes, and shell restarts.
+- Reflow provider cards to fit the widget and scroll when height is limited.
+- Simplify dashboard headings and usage rows, label stale readings directly, and move the OpenCode free-model quota limitation out of the dashboards.
+
 ## 1.0.1
 
 - Removed desktop widget framing and redesigned provider usage as compact Catppuccin cards.

@@ -1,4 +1,5 @@
 import os
+import io
 from pathlib import Path
 import subprocess
 import sys
@@ -6,7 +7,9 @@ import unittest
 
 from tst_pulse.engine import Engine
 from tst_pulse.presentation import export
+from tst_pulse.terminal import dashboard
 from tst_pulse.theme import PALETTES
+from rich.console import Console
 
 
 class AppearanceTests(unittest.TestCase):
@@ -26,6 +29,24 @@ class AppearanceTests(unittest.TestCase):
                 self.assertEqual(widget["colors"][row["tone"]], original["color"])
         diagnostics = export(engine, diagnostics=True)
         self.assertEqual(set(diagnostics), {"version", "providers"})
+        go = next(card for card in widget["providers"] if card["name"] == "OpenCode Go")
+        self.assertNotIn("note", go)
+        self.assertEqual(next(row for row in diagnostics["providers"] if row["provider"] == "go")
+                         ["unavailable_metrics"], ["Free-model quota"])
+
+    def test_terminal_shows_status_without_footnotes_or_quota_notice(self):
+        engine = Engine(demo=True)
+        self.addCleanup(engine.close)
+        views = engine.views()
+        views[0]["windows"][0]["freshness"] = "stale"
+        for width in (34, 81):
+            output = io.StringIO()
+            Console(file=output, width=width).print(dashboard(views, width, demo=True))
+            rendered = output.getvalue()
+            self.assertIn("stale", rendered)
+            self.assertIn(views[0]["windows"][0]["display"], rendered)
+            for removed in ("*", "✦", "Free-model quota"):
+                self.assertNotIn(removed, rendered)
 
     def test_qml_defaults_presets_and_independent_opacity(self):
         env = os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"}
@@ -75,9 +96,11 @@ component.setData(b'''
         height: 390
         property string presetName: "Minimal"
         property int overall: 100
+        property bool showReadings: true
+        property int textSize: 100
         property int defaultTheme: Appearance.defaultTheme
-        appearance: Object.assign(Appearance.preset(presetName), {widgetOpacity: overall})
-        providers: demoData.providers
+        appearance: Object.assign(Appearance.preset(presetName), {widgetOpacity: overall, textScale: textSize})
+        providers: showReadings ? demoData.providers : []
         colors: demoData.colors
         demo: true
     }
@@ -121,4 +144,22 @@ for width in (248, 640):
     pane.setWidth(width)
     frame("Minimal")
     assert pane.property("contentHeight") <= pane.height(), width
+
+pane.setWidth(192)
+pane.setHeight(112)
+frame("Classic")
+scroll = pane.findChild(QObject, "usageScroll")
+assert scroll.property("contentHeight") > scroll.height()
+assert scroll.property("contentWidth") == scroll.width()
+scroll.setProperty("contentY", 40)
+wait(70)
+assert scroll.property("contentY") == 40
+pane.setProperty("showReadings", False)
+frame("Minimal")
+assert scroll.property("contentHeight") < scroll.height()
+pane.setProperty("showReadings", True)
+pane.setProperty("textSize", 150)
+frame("Classic")
+assert scroll.property("contentHeight") > scroll.height()
+assert (pane.width(), pane.height()) == (192, 112)
 """
