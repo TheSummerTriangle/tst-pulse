@@ -20,8 +20,13 @@ class DesktopSmoke(unittest.TestCase):
 
 
 SCENARIO = '''
+import os
+import time
+from unittest.mock import patch
+
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QUrl, Qt
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import QApplication
 
 from tst_pulse import storage
@@ -44,6 +49,7 @@ try:
     qml.rootContext().setContextProperty("pulse", controller)
     qml.load(QUrl.fromLocalFile(str(UI / "Main.qml")))
     window = qml.rootObjects()[0]
+    assert isinstance(window, QQuickWindow)
     window.setWidth(335)
     window.show()
     controller.window = window
@@ -72,6 +78,65 @@ try:
         assert window.title() == "TST Pulse" and not window.flags() & Qt.FramelessWindowHint
     controller.togglePinned()
     assert window.flags() & Qt.WindowStaysOnTopHint
+
+    # Exercise the desktop projection and the meter at the minimum and standard widths.
+    os.environ.pop("OPENROUTER_MANAGEMENT_KEY", None)
+    now = time.time()
+    window_name = "Daily free requests"
+    allowance = "Daily free allowance"
+    spending = "Daily key spending"
+    storage.write(engine.root / "openrouter.json", {
+        "attempted_at": now, "updated_at": now, "reported": [window_name, allowance, spending],
+        "windows": {window_name: {"used": 33, "updated_at": now}},
+        "metrics": {
+            allowance: {"value": 73, "consumed": 24, "unit": "requests", "kind": "count", "updated_at": now},
+            spending: {"value": 0.21, "unit": "usd", "kind": "spend", "updated_at": now},
+        },
+    })
+    storage.update_config(providers=[{"id": "openrouter", "enabled": True}], remaining=True)
+    controller.tick()
+    app.processEvents()
+    card, = controller.providers
+    assert card["metrics"] == []
+    daily, = card["windows"]
+    assert (daily["name"], daily["display"], daily["fill"]) == ("Daily", "67%", 33)
+    assert daily["detail"] == "24 req used of 73 req\\nDaily key spending $0.21"
+
+    def descendants(item):
+        yield item
+        for child in item.childItems():
+            yield from descendants(child)
+
+    for width in (330, 480):
+        window.setWidth(width)
+        app.processEvents()
+        meter, = [item for item in descendants(window.contentItem()) if item.objectName() == "desktopUsageMeter"]
+        items = {item.objectName(): item for item in meter.childItems()}
+        track, value = items["desktopUsageTrack"], items["desktopUsageValue"]
+        assert value.property("text") == "67%"
+        gap = value.x() + value.width() - value.implicitWidth() - (track.x() + track.width())
+        assert 10 <= gap <= 28, gap
+        assert value.width() >= value.implicitWidth()
+
+    codex_windows = ("Five-hour", "Weekly")
+    storage.write(engine.root / "codex.json", {
+        "attempted_at": now, "updated_at": now, "reported": list(codex_windows),
+        "windows": {name: {"used": 33, "updated_at": now, "reset_at": now + 7200} for name in codex_windows},
+    })
+    storage.update_config(providers=[{"id": "codex", "enabled": True}], remaining=False)
+
+    def with_estimates(view, _state, _now):
+        for usage in view["windows"]:
+            usage["estimate"] = "45m 00s"
+
+    with patch.object(engine, "add_forecasts", side_effect=with_estimates):
+        controller.tick()
+        app.processEvents()
+        assert all(row["estimate"] == "45m 00s" for row in controller.providers[0]["windows"])
+        meters = [item for item in descendants(window.contentItem()) if item.objectName() == "desktopUsageMeter"]
+        labels = [next(child.property("text") for child in meter.childItems()
+                       if (child.property("text") or "").startswith(codex_windows)) for meter in meters]
+        assert labels == list(codex_windows), labels
 finally:
     qml.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

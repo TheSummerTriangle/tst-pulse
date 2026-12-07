@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3
+
+- Use the shared quota rows for OpenRouter in the desktop app and Plasma widget. Daily requests and optional account credits show consumption bars and whole percentages remaining. Counts and spending appear on hover.
+- Align Plasma progress tracks across providers and give desktop percentages room beside the bars.
+- Simplify Codex desktop labels by removing inline exhaustion estimates.
+
 ## 1.1.2
 
 - Show OpenRouter daily requests in the shared Plasma meter with a used-request bar and whole-percent remaining.

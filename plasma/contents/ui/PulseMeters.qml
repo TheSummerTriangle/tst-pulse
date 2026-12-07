@@ -26,12 +26,111 @@ Item {
     readonly property int inset: panel || showOuterSurface ? 8 : 0
     readonly property int contentHeight: Math.ceil((content.implicitHeight + 2 * inset) * widgetScale)
 
+    FontMetrics {
+        id: progressFont
+        font.pixelSize: Math.round(11 * pane.textScale)
+    }
+
+    readonly property var quotaColumns: {
+        let value = 0
+        let reset = 0
+        for (const provider of pane.providers) {
+            for (const row of provider.rows) {
+                if (row.used === undefined)
+                    continue
+                value = Math.max(value, Math.ceil(progressFont.advanceWidth(row.display)))
+                if (pane.appearance.showCountdowns && row.countdown && row.countdown !== "—")
+                    reset = Math.max(reset, Math.ceil(progressFont.advanceWidth(row.countdown)))
+            }
+        }
+        return {value, reset}
+    }
+
     component Caption: Text {
         color: pane.muted
         font.pixelSize: Math.round(11 * pane.textScale)
         wrapMode: Text.Wrap
         Accessible.role: Accessible.StaticText
         Accessible.name: text
+    }
+
+    component ProgressRow: GridLayout {
+        id: meter
+        required property var modelData
+        required property real cardWidth
+        readonly property bool quota: modelData.used !== undefined
+        readonly property bool hasBar: typeof modelData.used === "number"
+        readonly property bool stacked: cardWidth < Math.max(215 * pane.textScale,
+            (pane.quotaColumns.value + pane.quotaColumns.reset + 48 * pane.textScale + 18) / 0.73)
+        objectName: "progressRow"
+        Layout.fillWidth: true
+        columns: 4
+        columnSpacing: 6
+        rowSpacing: 2
+
+        HoverHandler { id: rowHover }
+        ToolTip.visible: rowHover.hovered && !!meter.modelData.detail
+        ToolTip.text: meter.modelData.detail || ""
+
+        Caption {
+            Layout.row: 0
+            Layout.column: 0
+            Layout.columnSpan: meter.stacked || !meter.hasBar ? 2 : 1
+            Layout.minimumWidth: 0
+            Layout.fillWidth: true
+            objectName: "progressLabel"
+            readonly property bool stale: meter.modelData.freshness === "stale"
+            text: meter.modelData.name + (stale && !meter.modelData.shows_remaining ? " (stale)" : "")
+            Accessible.name: text
+                + (stale && meter.modelData.shows_remaining ? " (stale)" : "")
+                + (meter.modelData.detail ? ", " + meter.modelData.detail : "")
+        }
+
+        Item {
+            visible: meter.hasBar
+            Layout.row: meter.stacked ? 1 : 0
+            Layout.column: meter.stacked ? 0 : 1
+            Layout.columnSpan: meter.stacked ? 4 : 1
+            Layout.fillWidth: meter.stacked
+            Layout.preferredWidth: meter.stacked ? 0 : Math.round(meter.cardWidth * 0.27)
+            implicitHeight: pane.appearance.barThickness
+            UsageBar {
+                objectName: "progressBar"
+                visible: meter.hasBar
+                anchors.fill: parent
+                color: pane.colors.surface || "#313244"
+                percent: meter.modelData.fill ?? meter.modelData.used ?? 0
+                fillColor: pane.colors[meter.modelData.tone] || meter.modelData.color
+            }
+        }
+
+        Caption {
+            Layout.row: 0
+            Layout.column: 2
+            Layout.minimumWidth: meter.quota ? pane.quotaColumns.value : implicitWidth
+            Layout.preferredWidth: Layout.minimumWidth
+            Layout.maximumWidth: Layout.minimumWidth
+            objectName: "progressValue"
+            wrapMode: Text.NoWrap
+            horizontalAlignment: Text.AlignRight
+            text: meter.modelData.display
+            color: pane.ink
+            Accessible.name: meter.modelData.shows_remaining && typeof meter.modelData.used === "number"
+                             ? text + " remaining" : text
+        }
+
+        Caption {
+            Layout.row: 0
+            Layout.column: 3
+            visible: pane.appearance.showCountdowns && meter.quota && pane.quotaColumns.reset > 0
+            Layout.minimumWidth: pane.quotaColumns.reset
+            Layout.preferredWidth: Layout.minimumWidth
+            Layout.maximumWidth: Layout.minimumWidth
+            horizontalAlignment: Text.AlignRight
+            wrapMode: Text.NoWrap
+            text: meter.modelData.countdown === "—" ? "" : meter.modelData.countdown
+            Accessible.name: text ? "Resets in " + text : ""
+        }
     }
 
     Item {
@@ -86,6 +185,7 @@ Item {
                     id: cards
                     visible: pane.providers.length > 0
                     Layout.fillWidth: true
+                    uniformCellWidths: true
                     columns: content.width >= 560 * pane.textScale && pane.providers.length > 1 ? 2 : 1
                     columnSpacing: pane.appearance.cardSpacing
                     rowSpacing: pane.appearance.cardSpacing
@@ -95,6 +195,7 @@ Item {
 
                         Control {
                             id: card
+                            objectName: "providerCard"
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -148,69 +249,8 @@ Item {
                                 Repeater {
                                     model: card.modelData.rows
 
-                                    GridLayout {
-                                        id: meter
-                                        required property var modelData
-                                        readonly property bool hasBar: typeof modelData.used === "number"
-                                        readonly property bool stacked: width < 215 * pane.textScale
-                                        Layout.fillWidth: true
-                                        columns: 4
-                                        columnSpacing: 6
-                                        rowSpacing: 2
-
-                                        Caption {
-                                            Layout.row: 0
-                                            Layout.column: 0
-                                            Layout.columnSpan: meter.stacked || !meter.hasBar ? 2 : 1
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: meter.modelData.name + (meter.modelData.freshness === "stale" ? " (stale)" : "")
-                                            Accessible.name: text
-                                                + (meter.modelData.detail ? ", " + meter.modelData.detail : "")
-                                            HoverHandler { id: meterHover }
-                                            ToolTip.visible: meterHover.hovered && !!meter.modelData.detail
-                                            ToolTip.text: meter.modelData.detail || ""
-                                        }
-
-                                        Item {
-                                            visible: meter.hasBar
-                                            Layout.row: meter.stacked ? 1 : 0
-                                            Layout.column: meter.stacked ? 0 : 1
-                                            Layout.columnSpan: meter.stacked ? 4 : 1
-                                            Layout.fillWidth: true
-                                            Layout.preferredWidth: Math.round(60 * pane.textScale)
-                                            implicitHeight: pane.appearance.barThickness
-                                            UsageBar {
-                                                visible: meter.hasBar
-                                                anchors.fill: parent
-                                                color: pane.colors.surface || "#313244"
-                                                percent: meter.modelData.fill ?? meter.modelData.used ?? 0
-                                                fillColor: pane.colors[meter.modelData.tone] || meter.modelData.color
-                                            }
-                                        }
-
-                                        Caption {
-                                            Layout.row: 0
-                                            Layout.column: 2
-                                            wrapMode: Text.NoWrap
-                                            horizontalAlignment: Text.AlignRight
-                                            text: meter.modelData.display
-                                            color: pane.ink
-                                        }
-
-                                        Caption {
-                                            Layout.row: 0
-                                            Layout.column: 3
-                                            visible: pane.appearance.showCountdowns && text.length > 0
-                                            horizontalAlignment: Text.AlignRight
-                                            text: meter.modelData.reset_period
-                                                  || (meter.modelData.countdown === "—" ? "" : meter.modelData.countdown)
-                                            Accessible.name: meter.modelData.reset_period ? "Resets " + text.toLowerCase()
-                                                                                           : (text ? "Resets in " + text : "")
-                                        }
-                                    }
+                                    ProgressRow { cardWidth: card.availableWidth }
                                 }
-
                             }
                         }
                     }

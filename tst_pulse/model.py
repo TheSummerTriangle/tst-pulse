@@ -32,6 +32,8 @@ class Metric:
     unit: str
     kind: str
     reset_at: float | None = None
+    consumed: float | None = None
+    capacity: float | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,10 @@ def percentage(value):
     if type(value) in (float, int) and 0 <= value <= 100:
         return value
     return None
+
+
+def consumed_percent(used, capacity):
+    return 100 * min(used, capacity) / capacity if used is not None and capacity else None
 
 
 def timestamp(value):

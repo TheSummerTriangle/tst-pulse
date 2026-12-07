@@ -4,13 +4,14 @@ import time
 import re
 
 from . import http, opencode, storage
-from .model import Metric, ProviderError, Snapshot, Usage, amount
+from .model import Metric, ProviderError, Snapshot, Usage, amount, consumed_percent
 
 OPENROUTER_KEY = "https://openrouter.ai/api/v1/key"
 OPENROUTER_CREDITS = "https://openrouter.ai/api/v1/credits"
 OPENROUTER_FREE_WINDOW = "Daily free requests"
 OPENROUTER_ALLOWANCE = "Daily free allowance"
 OPENROUTER_SPEND = "Daily key spending"
+OPENROUTER_BALANCE = "Credits available"
 GITHUB = "https://api.github.com"
 GITHUB_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"}
 
@@ -50,13 +51,10 @@ def openrouter(settings):
         tuple(amount(quota.get(field)) for field in ("limit", "remaining", "used"))
         if isinstance(quota, dict) else (None, None, None)
     )
-    used_percent = None
-    if limit is not None:
-        if used is None and remaining is not None and remaining <= limit:
-            used = limit - remaining
-        if used is not None:
-            used_percent = 100 * min(used, limit) / limit if limit else 100
-    metrics = [Metric(OPENROUTER_ALLOWANCE, limit, "requests", "count")]
+    if used is None and limit is not None and remaining is not None and remaining <= limit:
+        used = limit - remaining
+    used_percent = consumed_percent(used, limit)
+    metrics = [Metric(OPENROUTER_ALLOWANCE, limit, "requests", "count", consumed=used)]
     daily = amount(data.get("usage_daily"))
     if daily is not None:
         metrics.append(Metric(OPENROUTER_SPEND, daily, "usd", "spend"))
@@ -70,7 +68,8 @@ def openrouter_credits(settings):
     ))
     purchased, used = amount(data.get("total_credits")), amount(data.get("total_usage"))
     balance = purchased - used if purchased is not None and used is not None else None
-    return Snapshot([], metrics=(Metric("Credits available", balance, "usd", "balance"),))
+    return Snapshot([], metrics=(Metric(OPENROUTER_BALANCE, balance, "usd", "balance",
+                                        consumed=used, capacity=purchased),))
 
 
 def copilot_metrics(payload, *, report="ai_credit"):

@@ -43,7 +43,7 @@ PROVIDERS = {
                            additional.openrouter, windows=(additional.OPENROUTER_FREE_WINDOW,),
                            metrics=((additional.OPENROUTER_ALLOWANCE, "requests", "count"),)),
     "router-credits": Provider("OpenRouter Credits", "OpenRouter credits API", "prepaid", "Optional OPENROUTER_MANAGEMENT_KEY",
-                               additional.openrouter_credits, metrics=(("Credits available", "usd", "balance"),),
+                               additional.openrouter_credits, metrics=((additional.OPENROUTER_BALANCE, "usd", "balance"),),
                                verification="fixture tested · live pending"),
     "copilot": Provider("GitHub Copilot", "GitHub personal Copilot billing", "metered",
                         "TST_PULSE_COPILOT_TOKEN · Plan: read", additional.copilot,

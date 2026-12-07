@@ -241,6 +241,9 @@ ApplicationWindow {
                                 text: card.provider.status
                                 color: card.provider.tone
                                 font.pixelSize: 11
+                                HoverHandler { id: connectionHover }
+                                ToolTip.visible: connectionHover.hovered && !!card.provider.connection_detail
+                                ToolTip.text: card.provider.connection_detail || ""
                             }
                         }
 
@@ -259,19 +262,26 @@ ApplicationWindow {
                                 id: meter
                                 required property int index
                                 readonly property var usage: card.provider.windows[index]
+                                objectName: "desktopUsageMeter"
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Math.max(nameLabel.implicitHeight + 2, pulse.options.comfortable ? 24 : 17)
                                 spacing: window.compact ? 6 : 10
+                                HoverHandler { id: usageHover }
+                                ToolTip.visible: usageHover.hovered && !!meter.usage.detail
+                                ToolTip.text: meter.usage.detail || ""
                                 Text {
                                     id: nameLabel
                                     Layout.preferredWidth: window.compact ? 90 : 128
                                     text: meter.usage.name + (meter.usage.freshness === "stale" ? " (stale)" : "")
-                                          + (meter.usage.estimate ? " (est. " + meter.usage.estimate + ")" : "")
+                                          + (card.provider.id !== "codex" && meter.usage.estimate
+                                             ? " (est. " + meter.usage.estimate + ")" : "")
                                     color: window.ink
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 11
+                                    Accessible.name: text + (meter.usage.detail ? ", " + meter.usage.detail : "")
                                 }
                                 Rectangle {
+                                    objectName: "desktopUsageTrack"
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 20
                                     height: 5
@@ -280,17 +290,22 @@ ApplicationWindow {
                                     Rectangle {
                                         width: parent.width * (typeof meter.usage.fill === "number" ? meter.usage.fill / 100 : 0)
                                         height: parent.height
-                                        radius: parent.radius
+                                        radius: Math.min(parent.radius, width / 2)
                                         color: meter.usage.color
                                     }
                                 }
                                 Text {
-                                    Layout.preferredWidth: pulse.options.remaining ? 72 : 45
+                                    objectName: "desktopUsageValue"
+                                    Layout.leftMargin: 4
+                                    Layout.minimumWidth: implicitWidth
+                                    Layout.preferredWidth: meter.usage.shows_remaining ? 34 : (pulse.options.remaining ? 72 : 45)
                                     horizontalAlignment: Text.AlignRight
                                     text: meter.usage.display
                                     color: typeof meter.usage.used === "number" ? meter.usage.color : window.muted
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
+                                    Accessible.name: meter.usage.shows_remaining && typeof meter.usage.used === "number"
+                                                     ? text + " remaining" : text
                                 }
                                 Text {
                                     Layout.preferredWidth: 69

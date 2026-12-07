@@ -215,26 +215,61 @@ frame("Classic")
 assert scroll.property("contentHeight") > scroll.height()
 assert (pane.width(), pane.height()) == (192, 112)
 
-# The OpenRouter row uses the same meter at desktop and compact widths.
+# Compare every track and reading in the same shared cards on the same canvas.
+from PySide6.QtCore import QPointF
+providers = export(Engine(demo=True))["providers"]
 router = {
     "name": "OpenRouter", "health": "Available", "freshness": "live",
-    "status": "Live", "status_tone": "green",
+    "status": "Live", "status_color": "#a6e3a1", "status_tone": "green",
     "rows": [
-        {"name": "Requests", "display": "100% left", "reset_period": "Daily",
-         "detail": "Daily allowance: 73 req", "used": 0, "fill": 0, "tone": "green"},
-        {"name": "Spending", "display": "$0.21", "tone": "blue", "countdown": "—"},
+        {"name": "Daily", "display": "67%", "used": 33, "fill": 33,
+         "tone": "green", "countdown": "—", "shows_remaining": True,
+         "detail": "24 req used of 73 req"},
+        {"name": "Credits", "display": "56%", "used": 44, "fill": 44,
+         "tone": "green", "countdown": "—", "shows_remaining": True,
+         "detail": "$44.00 used of $100.00"},
     ],
 }
-pane.setProperty("providers", [router])
-pane.setHeight(180)
-for width in (248, 340):
+pane.setProperty("providers", providers + [router])
+for width, height, scale, text_scale, preset in (
+    (340, 450, 100, 100, "Minimal"),
+    (248, 450, 100, 100, "Floating"),
+    (248, 680, 100, 150, "Classic"),
+    (640, 280, 100, 100, "Minimal"),
+    (124, 230, 50, 100, "Floating"),
+):
+    pane.setProperty("widgetSize", scale)
+    pane.setProperty("textSize", text_scale)
     pane.setWidth(width)
-    frame("Floating")
-    labels = {item.property("text"): item for item in visual_items(pane) if item.isVisible()}
-    for label in ("Requests", "100% left", "Daily", "Spending", "$0.21"):
-        item = labels[label]
-        assert item.width() >= item.implicitWidth() - 1, (width, label, item.width(), item.implicitWidth())
-    request, reading, period = (labels[label] for label in ("Requests", "100% left", "Daily"))
-    assert request.x() + request.width() <= reading.x()
-    assert reading.x() + reading.width() <= period.x()
+    pane.setHeight(height)
+    rendered = frame(preset)
+    cards = [item for item in visual_items(pane) if item.objectName() == "providerCard"]
+    assert len(cards) == 4
+    geometry = set()
+    for card in cards:
+        rows = [item for item in visual_items(card) if item.objectName() == "progressRow"]
+        assert len(rows) >= 2
+        for row in rows:
+            children = {item.objectName(): item for item in visual_items(row)}
+            label, bar, reading = (children[name] for name in ("progressLabel", "progressBar", "progressValue"))
+            start = bar.mapToItem(card, QPointF()).x()
+            value_x = reading.mapToItem(card, QPointF()).x()
+            assert bar.width() > 0
+            assert reading.width() >= reading.implicitWidth() - 1
+            stacked = bar.mapToItem(row, QPointF()).y() > reading.y()
+            if stacked:
+                assert label.x() + label.width() <= reading.x() + 1
+            else:
+                bar_x = bar.mapToItem(row, QPointF()).x()
+                assert label.x() + label.width() <= bar_x + 1
+                assert bar_x + bar.width() <= reading.x() + 1
+            geometry.add((round(start), round(start + bar.width()), bar.height(), bar.property("radius"),
+                          round(value_x), reading.width(), reading.property("font").pixelSize(),
+                          label.property("font").pixelSize(), stacked))
+    assert len(geometry) == 1, (width, geometry)
+    router_rows = [item for item in visual_items(cards[-1]) if item.objectName() == "progressRow"]
+    assert [item.property("text") for item in visual_items(cards[-1])
+            if item.objectName() == "progressLabel"] == ["Daily", "Credits"]
+    assert [bar.property("percent") for row in router_rows for bar in visual_items(row)
+            if bar.objectName() == "progressBar"] == [33, 44]
 """

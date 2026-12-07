@@ -15,7 +15,7 @@ from .history import retention
 from .model import ProviderError, label, latest_update, metric_text
 from .process import executable
 from .providers import PROVIDERS, configured, definition, valid_id
-from .presentation import autostart_path, set_autostart
+from .presentation import autostart_path, provider_cards, set_autostart
 from .theme import PALETTES, palette
 
 UI = Path(__file__).parent / "ui"
@@ -185,7 +185,7 @@ class Controller(QObject):
         self.settingsChanged.emit()
 
     def update_view(self):
-        views = self.engine.views()
+        views = list(provider_cards(self.engine.views(), self.current_theme))
         for view in views:
             view["status"], view["tone"] = label(view, self.current_theme)
         if self.data != views:

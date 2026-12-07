@@ -85,6 +85,10 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
                         "value": row.value, "unit": row.unit, "kind": row.kind, "reset_at": row.reset_at,
                         "updated_at": now if row.value is not None else None,
                     }
+                    for field in ("consumed", "capacity"):
+                        value = getattr(row, field)
+                        if value is not None:
+                            metrics[row.name][field] = value
             state = {"version": STATE_VERSION, "attempted_at": attempted_at, "updated_at": now, "windows": windows,
                      "metrics": metrics, "account": snapshot.account, "available": snapshot.available,
                      "reported": [row.name for row in snapshot.windows if row.used is not None]
@@ -170,7 +174,8 @@ def provider_view(key, state, now, price, *, demo=False, refreshing=False, color
         value = amount(row.get("value"), signed=kind == "balance")
         display = fields(name, row, value)
         metrics.append(display | {"value": value, "unit": unit, "kind": kind, "display": metric_text(value, unit),
-                                  "color": colors["yellow" if display["freshness"] == "stale" else "blue"]})
+                                  "color": colors["yellow" if display["freshness"] == "stale" else "blue"]}
+                       | {field: amount(row[field]) for field in ("consumed", "capacity") if field in row})
 
     freshness = "demo" if demo else next(
         (level for level in ("live", "stale") if any(row["freshness"] == level for row in windows + metrics)), "unavailable"

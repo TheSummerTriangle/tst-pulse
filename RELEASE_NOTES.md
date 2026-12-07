@@ -1,7 +1,7 @@
-# TST Pulse 1.1.2
+# TST Pulse 1.1.3
 
-OpenRouter now uses the same compact Plasma meter as the other providers. **Requests** shows the percentage left as a whole number and fills the bar according to requests used. **Daily** identifies the reset period. Hover over **Requests** to see the allowance reported by OpenRouter.
+OpenRouter now uses the shared usage rows in the desktop app and Plasma widget. **Daily** shows the percentage of free requests remaining. An optional **Credits** row shows the percentage of purchased credits remaining when a management key is available. Both bars fill according to use. Hover over a row for the underlying counts and spending.
 
-TST Pulse can reuse a regular key saved in OpenCode or use `OPENROUTER_API_KEY`. Daily spending appears when reported. The separate credits card uses the optional `OPENROUTER_MANAGEMENT_KEY`.
+The Plasma widget aligns progress tracks across providers, and the desktop app leaves more room between bars and percentages. Codex's **Five-hour** and **Weekly** rows keep their percentages and reset countdowns with shorter labels.
 
 Download the Linux archive and run `./install.sh`. The optional Plasma package has its own `./install.sh`. Upgrades retain local settings and history. This release accepts manual Claude Code usage snapshots. Use `SHA256SUMS` to verify downloads.
