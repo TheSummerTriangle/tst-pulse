@@ -40,8 +40,8 @@ def child_env(path):
 
 
 @contextmanager
-def process(args, **kwargs):
-    child = subprocess.Popen(args, start_new_session=True, stderr=subprocess.DEVNULL, **kwargs)
+def process(args, *, stderr=subprocess.DEVNULL, **kwargs):
+    child = subprocess.Popen(args, start_new_session=True, stderr=stderr, **kwargs)
     try:
         yield child
     finally:
@@ -59,15 +59,18 @@ def process(args, **kwargs):
         except ProcessLookupError:
             pass
         child.wait()
-        for stream in (child.stdin, child.stdout):
+        for stream in (child.stdin, child.stdout, child.stderr):
             if stream is not None:
                 stream.close()
 
 
-def command(args, *, timeout=4, env=None, cwd=None):
+def command(args, *, timeout=4, env=None, cwd=None, include_errors=False):
+    stderr = subprocess.PIPE if include_errors else subprocess.DEVNULL
     try:
-        with process(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env, cwd=cwd) as child:
-            data, _ = child.communicate(timeout=timeout)
+        with process(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr, env=env, cwd=cwd) as child:
+            data, errors = child.communicate(timeout=timeout)
+            if child.returncode and errors:
+                data += b"\n" + errors
             return child.returncode, data.decode(errors="replace")
     except subprocess.TimeoutExpired:
         raise ProviderError("timeout", "The CLI did not respond in time.") from None

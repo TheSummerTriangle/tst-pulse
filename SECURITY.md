@@ -7,6 +7,7 @@ TST Pulse runs as your user on Linux. It relies on your trusted local executable
 ## Provider boundaries
 
 - Codex uses only the app-server initialization, account read, and rate-limit read methods over stdio. It uses an empty temporary working directory and disables plugins and hooks for its process.
+- Antigravity uses the official `agy usage --json` quota command in an empty temporary working directory. The CLI handles account authentication.
 - Claude readings are manually entered. TST Pulse does not run Claude Code or access its credentials.
 - HTTPS integrations use documented GET endpoints, validate TLS, limit response sizes, and reject redirects. Secret-bearing requests are limited to their enabled provider's fixed origin. GitHub Copilot uses a manually supplied token with Plan read access. OpenRouter Credits requires a management key, so it is a separate opt-in integration.
 - Local CLI subprocesses receive an allowlisted environment, use deadlines, and are terminated and reaped. No history or cache entry contains a raw provider response.

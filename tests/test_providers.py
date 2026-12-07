@@ -1,12 +1,15 @@
 from datetime import datetime, timezone
 from email.message import Message
 import io
+import json
+from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 import urllib.error
 
-from tst_pulse import codex, opencode, http
+from tst_pulse import antigravity, codex, opencode, http
 from tst_pulse.model import ProviderError, Usage, percentage, timestamp
 from tst_pulse.process import command
 
@@ -31,6 +34,72 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(codex.normalize({"rateLimits": {"primary": {"usedPercent": True}}}),
                          [Usage("Five-hour", None, None)])
         self.assertEqual(codex.normalize({"rateLimitsByLimitId": 4}), [])
+
+
+class AntigravityTests(unittest.TestCase):
+    def test_reads_quota_through_the_official_subcommand(self):
+        payload = {"status": "SUCCESS", "num_turns": 0, "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.48357,
+                 "reset_time": "2030-01-02T03:00:00Z"},
+                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 1,
+                 "reset_time": "1970-01-01T00:00:00Z"},
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0},
+                {"id": "3p-5h", "window": "5h", "remaining_fraction": True},
+            ]},
+            {"name": "Another model pool", "buckets": [
+                {"id": "another-weekly", "window": "weekly", "remaining_fraction": 0.97},
+                {"id": "another-5h", "window": "5h", "remaining_fraction": 0, "disabled": True},
+            ]},
+        ]}}}
+        with tempfile.TemporaryDirectory() as directory:
+            cli = Path(directory) / "agy"
+            cli.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "if sys.argv[1:] == ['--version']:\n"
+                "    print('1.5.22')\n"
+                "elif sys.argv[1:] == ['usage', '--json']:\n"
+                "    print('CLI notice', file=sys.stderr)\n"
+                f"    print({json.dumps(payload)!r})\n"
+                "else:\n"
+                "    sys.exit(2)\n"
+            )
+            cli.chmod(0o700)
+            snapshot = antigravity.fetch({"agy_executable": str(cli)})
+        self.assertEqual(snapshot.windows, [
+            Usage("Gemini · Five-hour", 0, None),
+            Usage("Gemini · Weekly", 51.643, datetime(2030, 1, 2, 3, tzinfo=timezone.utc).timestamp()),
+            Usage("Claude / GPT · Five-hour", None, None),
+            Usage("Claude / GPT · Weekly", 100, None),
+            Usage("Another model pool · Weekly", 3, None),
+        ])
+
+    @patch.object(antigravity, "executable", return_value=("/test/agy", "Configured path"))
+    @patch.object(antigravity, "command")
+    def test_requires_supported_cli_and_classifies_signed_out(self, run, _executable):
+        run.return_value = (0, "1.5.21\n")
+        with self.assertRaises(ProviderError) as err:
+            antigravity.fetch({})
+        self.assertEqual(err.exception.code, "unsupported_version")
+        self.assertEqual(run.call_count, 1)
+
+        run.side_effect = [(0, "1.5.25\n"), (1, "Error: Please sign in to view account usage.")]
+        with self.assertRaises(ProviderError) as err:
+            antigravity.fetch({})
+        self.assertEqual(err.exception.code, "not_authenticated")
+
+    def test_rejects_unrelated_or_empty_success_data(self):
+        for command_result, turns, expected in (("usage", 1, "parse_error"),
+                                                ("other", 0, "parse_error"),
+                                                ("usage", 0, "no_usage")):
+            payload = {"status": "SUCCESS", "num_turns": turns,
+                       "command": {"name": command_result, "data": {"groups": []}}}
+            with self.assertRaises(ProviderError) as err:
+                antigravity.normalize(payload)
+            self.assertEqual(err.exception.code, expected)
 
 
 class GoTests(unittest.TestCase):

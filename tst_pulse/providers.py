@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import re
 
-from . import additional, codex, opencode
+from . import additional, antigravity, codex, opencode
 from .model import COOLDOWN, POLL, Snapshot
 
 
@@ -35,6 +35,10 @@ PROVIDERS = {
     "go": Provider("OpenCode Go", "OpenCode Go usage API", "subscription", "Existing OpenCode Go key",
                    opencode.fetch, windows=("Five-hour", "Weekly", "Monthly"), price=10, accent="green", cli="opencode",
                    unavailable_metrics=("Free-model quota",)),
+    "antigravity": Provider("Google Antigravity", "Antigravity CLI model quotas", "subscription",
+                           "Sign in using Antigravity CLI 1.5.22 or later", antigravity.fetch,
+                           accent="teal", cli="agy", transport="CLI quota read",
+                           verification="fixture tested · live pending"),
     "openrouter": Provider("OpenRouter", "OpenRouter key API", "metered", "OPENROUTER_API_KEY", additional.openrouter,
                            metrics=(("Monthly key usage", "usd", "spend"), ("Key budget left", "usd", "budget")),
                            verification="fixture tested · live pending"),

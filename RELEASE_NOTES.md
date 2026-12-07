@@ -1,9 +1,9 @@
-# TST Pulse 1.0.2
+# TST Pulse 1.1.0
 
-The Plasma desktop widget keeps its resized dimensions across cache updates, appearance changes, and shell restarts. Provider cards reflow at different widths and scroll in short layouts. The widget starts with the provider cards and keeps the usage bars visible as it shrinks. Appearance settings offer transparent backgrounds, overall opacity down to 0%, and scaling down to 50%.
+TST Pulse now tracks Google Antigravity's five-hour and weekly model quotas and reset times. The readings appear on the desktop dashboard, in the terminal, and in the Plasma widget.
 
-The dashboards use smaller headings and label stale readings directly. OpenCode Go's free-model quota limitation remains in provider settings, diagnostics, and the documentation.
+Install Antigravity CLI 1.5.22 or later and sign in through `agy`. Then add **Google Antigravity** under **Settings → Providers**, or run `tst-pulse --provider add antigravity`. TST Pulse reads quota using `agy usage --json`. The integration was verified with synthetic quota fixtures and the signed-out CLI. Signed-in verification is pending.
 
 Download the Linux archive and run `./install.sh`. The optional Plasma package has its own `./install.sh`. Upgrades retain local settings and history. This release accepts manual Claude Code usage snapshots. Use `SHA256SUMS` to verify downloads.
 
-See the [README](https://github.com/TheSummerTriangle/tst-pulse/blob/v1.0.2/README.md#optional-plasma-widget) for synthetic screenshots.
+See the [setup guide](https://github.com/TheSummerTriangle/tst-pulse/blob/v1.1.0/README.md#google-antigravity-setup).

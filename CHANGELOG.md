@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Add Google Antigravity model quotas and reset times to the desktop dashboard, terminal, and Plasma widget using the official Antigravity CLI.
+
 ## 1.0.2
 
 - Remove the widget title, add transparent backgrounds and 50–100% scaling, and keep usage bars visible at small sizes.

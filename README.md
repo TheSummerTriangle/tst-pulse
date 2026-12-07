@@ -43,6 +43,7 @@ On desktop, **Pin** keeps the window above others. Closing it hides it to the tr
 | Codex | ChatGPT rate limits from the installed app-server | Live against native `/status` |
 | Claude Code | Manually enter a snapshot from the native `/usage` screen | Manual entry verified |
 | OpenCode Go | Subscription meters from the Go usage API and OpenCode's existing Go API entry, or `OPENCODE_GO_API_KEY` | Live against the Go endpoint |
+| Google Antigravity | Five-hour and weekly model-group quotas and reset times from `agy usage --json` | Synthetic fixtures, signed-in verification pending |
 | OpenRouter | Monthly USD usage and remaining budget for the key in `OPENROUTER_API_KEY` | Synthetic fixtures, live pending |
 | OpenRouter Credits | Prepaid USD credit balance using the explicitly supplied `OPENROUTER_MANAGEMENT_KEY` | Synthetic fixtures, live pending |
 | GitHub Copilot | Personal AI-credit usage and net monthly USD from `TST_PULSE_COPILOT_TOKEN` with **Plan: read**. Legacy premium requests are available with `"copilot_report": "premium"` | Synthetic fixtures, live pending |
@@ -62,6 +63,10 @@ OpenCode Go's usage endpoint publishes paid-plan meters only. Some free models h
 API adapters support aliases through **Settings → Providers → Add account alias** or `tst-pulse --provider add openrouter:work`. Provide the credential through the adapter's usual environment variable with the alias appended in uppercase, such as `OPENROUTER_API_KEY_WORK`. A hyphen in an alias becomes an underscore. Native CLI accounts stay under their own application's login controls. TST Pulse never switches or rewrites them. [DeepSeek balance API](https://api-docs.deepseek.com/api/get-user-balance/)
 
 OpenAI API and Anthropic API organization usage require administrator credentials. They are deferred to avoid asking for broad administrative access in the release candidate. Codex and Claude subscriptions have separate measurements. [OpenAI organization costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs) · [Anthropic Usage and Cost Analytics](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api)
+
+### Google Antigravity setup
+
+Install Antigravity CLI (`agy`) 1.5.22 or later and sign in through the CLI. In **Settings → Providers**, select **Add provider** on the Google Antigravity card, or run `tst-pulse --provider add antigravity`. The dashboard shows the quota windows your account reports for each model group. If `agy` is in a custom location, set `agy_executable` to its absolute path in `config.json`. [Antigravity CLI setup](https://antigravity.google/docs/cli-getting-started) · [Antigravity model quotas](https://antigravity.google/docs/cli/commands/usage/)
 
 ### Claude Code setup
 
@@ -108,7 +113,7 @@ Exhaustion estimates need at least five comparable, recent samples in one reset 
 
 ## Develop
 
-Run `python -m unittest discover -s tests -v`. The settings file is `${XDG_CONFIG_HOME:-~/.config}/tst-pulse/config.json`. Absolute `codex_executable` and `opencode_executable` overrides are available for local installs. See [the release checklist](CONTRIBUTING.md#release-review).
+Run `python -m unittest discover -s tests -v`. The settings file is `${XDG_CONFIG_HOME:-~/.config}/tst-pulse/config.json`. Absolute `codex_executable`, `opencode_executable`, and `agy_executable` overrides are available for local installs. See [the release checklist](CONTRIBUTING.md#release-review).
 
 ## License
 
