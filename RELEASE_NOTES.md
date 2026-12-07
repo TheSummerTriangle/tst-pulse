@@ -1,6 +1,6 @@
 # TST Pulse 1.0.2
 
-The Plasma desktop widget keeps its resized dimensions across cache updates, appearance changes, and shell restarts. Provider cards reflow at different widths and scroll in short layouts.
+The Plasma desktop widget keeps its resized dimensions across cache updates, appearance changes, and shell restarts. Provider cards reflow at different widths and scroll in short layouts. The widget starts with the provider cards and keeps the usage bars visible as it shrinks. Appearance settings offer transparent backgrounds, overall opacity down to 0%, and scaling down to 50%.
 
 The dashboards use smaller headings and label stale readings directly. OpenCode Go's free-model quota limitation remains in provider settings, diagnostics, and the documentation.
 

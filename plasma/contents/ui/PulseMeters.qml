@@ -19,9 +19,12 @@ Item {
     readonly property color ink: colors.text || "#cdd6f4"
     readonly property color muted: colors.muted || "#a6adc8"
     readonly property color blue: colors.blue || "#89b4fa"
+    readonly property real widgetScale: appearance.widgetScale / 100
     readonly property real textScale: appearance.textScale / 100
-    readonly property int inset: panel || appearance.outerOpacity > 0 || appearance.outerBorder ? 8 : 0
-    readonly property int contentHeight: Math.ceil(content.implicitHeight + 2 * inset)
+    readonly property bool showOuterSurface: !appearance.transparentBackground
+                                             && (appearance.outerOpacity > 0 || appearance.outerBorder)
+    readonly property int inset: panel || showOuterSurface ? 8 : 0
+    readonly property int contentHeight: Math.ceil((content.implicitHeight + 2 * inset) * widgetScale)
 
     component Caption: Text {
         color: pane.muted
@@ -32,13 +35,17 @@ Item {
     }
 
     Item {
-        anchors.fill: parent
+        width: pane.width / pane.widgetScale
+        height: pane.height / pane.widgetScale
+        scale: pane.widgetScale
+        transformOrigin: Item.TopLeft
         opacity: pane.appearance.widgetOpacity / 100
+        layer.enabled: opacity > 0 && opacity < 1
 
         Rectangle {
             objectName: "outerSurface"
             anchors.fill: parent
-            visible: pane.appearance.outerOpacity > 0 || pane.appearance.outerBorder
+            visible: pane.showOuterSurface
             color: Qt.alpha(pane.colors.base || "#1e1e2e", pane.appearance.outerOpacity / 100)
             radius: pane.appearance.cardRadius
             border.width: pane.appearance.outerBorder ? 1 : 0
@@ -63,23 +70,10 @@ Item {
                 width: Math.max(0, Math.floor(scroll.width - scrollbar.implicitWidth))
                 spacing: pane.appearance.cardSpacing
 
-                RowLayout {
-                    visible: pane.appearance.titleMode !== 0 || pane.demo || pane.paused
+                Caption {
+                    visible: pane.demo || pane.paused
                     Layout.fillWidth: true
-                    spacing: 8
-
-                    Caption {
-                        visible: pane.appearance.titleMode !== 0
-                        text: "TST Pulse"
-                        color: pane.ink
-                        font.pixelSize: Math.round((pane.appearance.titleMode === 2 ? 18 : 13) * pane.textScale)
-                        font.weight: Font.DemiBold
-                        Layout.fillWidth: true
-                    }
-                    Caption {
-                        visible: pane.demo || pane.paused
-                        text: pane.demo && pane.paused ? "Demo data (paused)" : pane.demo ? "Demo data" : "Paused"
-                    }
+                    text: pane.demo && pane.paused ? "Demo data (paused)" : pane.demo ? "Demo data" : "Paused"
                 }
 
                 Caption {
@@ -110,7 +104,8 @@ Item {
 
                             background: Rectangle {
                                 objectName: "cardSurface"
-                                visible: pane.appearance.cardOpacity > 0 || pane.appearance.cardBorders
+                                visible: !pane.appearance.transparentBackground
+                                         && (pane.appearance.cardOpacity > 0 || pane.appearance.cardBorders)
                                 color: Qt.alpha(pane.colors.mantle || "#181825", pane.appearance.cardOpacity / 100)
                                 radius: pane.appearance.cardRadius
                                 border.width: pane.appearance.cardBorders ? 1 : 0
@@ -176,17 +171,12 @@ Item {
                                             Layout.fillWidth: true
                                             Layout.preferredWidth: Math.round(60 * pane.textScale)
                                             implicitHeight: pane.appearance.barThickness
-                                            Rectangle {
+                                            UsageBar {
                                                 visible: meter.hasBar
                                                 anchors.fill: parent
-                                                radius: height / 2
                                                 color: pane.colors.surface || "#313244"
-                                                Rectangle {
-                                                    height: parent.height
-                                                    width: parent.width * (meter.modelData.fill ?? meter.modelData.used ?? 0) / 100
-                                                    radius: Math.min(height, width) / 2
-                                                    color: pane.colors[meter.modelData.tone] || meter.modelData.color
-                                                }
+                                                percent: meter.modelData.fill ?? meter.modelData.used ?? 0
+                                                fillColor: pane.colors[meter.modelData.tone] || meter.modelData.color
                                             }
                                         }
 

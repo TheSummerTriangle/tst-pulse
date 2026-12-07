@@ -2,6 +2,7 @@
 
 ## 1.0.2
 
+- Remove the widget title, add transparent backgrounds and 50–100% scaling, and keep usage bars visible at small sizes.
 - Let Plasma retain desktop widget dimensions across cache updates, appearance changes, and shell restarts.
 - Reflow provider cards to fit the widget and scroll when height is limited.
 - Simplify dashboard headings and usage rows, label stale readings directly, and move the OpenCode free-model quota limitation out of the dashboards.

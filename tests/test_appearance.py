@@ -48,7 +48,7 @@ class AppearanceTests(unittest.TestCase):
             for removed in ("*", "✦", "Free-model quota"):
                 self.assertNotIn(removed, rendered)
 
-    def test_qml_defaults_presets_and_independent_opacity(self):
+    def test_qml_presets_transparency_and_scaling(self):
         env = os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"}
         result = subprocess.run([sys.executable, "-c", SCENARIO], env=env,
                                 capture_output=True, text=True, timeout=15)
@@ -97,9 +97,15 @@ component.setData(b'''
         property string presetName: "Minimal"
         property int overall: 100
         property bool showReadings: true
+        property bool transparent: false
+        property int outer: 0
+        property int widgetSize: 100
         property int textSize: 100
         property int defaultTheme: Appearance.defaultTheme
-        appearance: Object.assign(Appearance.preset(presetName), {widgetOpacity: overall, textScale: textSize})
+        appearance: Object.assign(Appearance.preset(presetName), {
+            widgetOpacity: overall, transparentBackground: transparent, outerOpacity: outer,
+            widgetScale: widgetSize, textScale: textSize
+        })
         providers: showReadings ? demoData.providers : []
         colors: demoData.colors
         demo: true
@@ -135,11 +141,57 @@ point = green_pixel(minimal)
 assert floating.pixelColor(*point) == minimal.pixelColor(*point)
 dimmed = frame("Floating", 50)
 assert dimmed.pixelColor(*point) not in (floating.pixelColor(*point), view.color())
-for name, fill, border, title in (("Glass", 38, True, 0), ("Classic", 90, False, 1)):
+hidden = frame("Classic", 0)
+blank = hidden.copy()
+blank.fill(view.color())
+assert hidden == blank
+for name, fill, border in (("Glass", 38, True), ("Classic", 90, False)):
     frame(name)
     appearance = pane.property("appearance").toVariant()
-    assert (appearance["cardOpacity"], appearance["cardBorders"], appearance["titleMode"]) == (fill, border, title)
+    assert (appearance["cardOpacity"], appearance["cardBorders"]) == (fill, border)
     assert pane.property("contentHeight") <= pane.height(), name
+
+def visual_items(item):
+    yield item
+    for child in item.childItems():
+        yield from visual_items(child)
+
+text = [item.property("text") for item in visual_items(pane) if item.isVisible()]
+assert "TST Pulse" not in text and "Demo data" in text
+
+pane.setProperty("outer", 100)
+frame("Glass")
+outer_surface = pane.findChild(QObject, "outerSurface")
+card_surface = next(item for item in visual_items(pane) if item.objectName() == "cardSurface")
+assert outer_surface.property("visible") and card_surface.property("visible")
+pane.setProperty("transparent", True)
+clear = frame("Glass")
+assert not outer_surface.property("visible") and not card_surface.property("visible")
+assert clear.pixelColor(250, 40) == view.color()
+assert clear.pixelColor(*point) == minimal.pixelColor(*point)
+pane.setProperty("transparent", False)
+pane.setProperty("outer", 0)
+
+frame("Minimal")
+normal_height = pane.property("contentHeight")
+pane.setProperty("widgetSize", 50)
+pane.setWidth(170)
+pane.setHeight(195)
+scaled = frame("Minimal")
+assert pane.property("contentHeight") == (normal_height + 1) // 2
+assert scaled.pixelColor(125, 20) != view.color(), "card background at half scale"
+
+pane.setWidth(90)
+pane.setHeight(48)
+pane.setProperty("transparent", True)
+small = frame("Minimal")
+assert any(small.pixelColor(x, y).name() == "#a6e3a1"
+           for x in range(12, 42) for y in range(23, 47)), "usage bar at minimum size"
+
+pane.setProperty("transparent", False)
+pane.setProperty("widgetSize", 100)
+pane.setHeight(390)
+
 for width in (248, 640):
     pane.setWidth(width)
     frame("Minimal")

@@ -71,16 +71,16 @@ TST Pulse does not run Claude Code or access its login. Automated Claude usage c
 
 ### Optional Plasma widget
 
-Run `./plasma/install.sh` and add **TST Pulse** through Plasma's widget picker. In a panel it shows provider indicators. Open it to see all reported windows, or place it on the desktop for the full view. The widget reads the cache through `tst-pulse --widget`. Keep the application in the tray if you want automatic refreshes. The widget has its own synthetic mode and does not poll providers or access credentials. Run `./plasma/install.sh --remove` to remove only this widget.
+Run `./plasma/install.sh` and add **TST Pulse** through Plasma's widget picker. In a panel it shows a small usage bar for each provider. Open it to see all reported windows, or place it on the desktop for the full view at any size. The widget reads the cache through `tst-pulse --widget`. Keep the application in the tray if you want automatic refreshes. The widget has its own synthetic mode and does not poll providers or access credentials. Run `./plasma/install.sh --remove` to remove only this widget.
 
-Open **TST Pulse Settings → Appearance** for presets, opacity, borders, text and meter sizes, visibility controls, and Catppuccin themes. Changes take effect when you click **Apply** or **OK**. **Reset Appearance Defaults** restores Minimal and follows the app's theme.
+Open **TST Pulse Settings → Appearance** to set **Widget scale** from 50% to 100%. A lower scale also lets you resize the widget smaller in Plasma's desktop edit mode. Enable **Transparent background** to show the readings over your wallpaper, or use **Overall widget opacity** to fade everything, including the readings, down to 0%. Changes take effect when you click **Apply** or **OK**. **Reset Appearance Defaults** restores Minimal and follows the app's theme.
 
 | Preset | Dark wallpaper (Mocha) | Light wallpaper (Latte) |
 | --- | --- | --- |
-| Minimal · 65% cards, title hidden | [Screenshot](docs/widget-demo.png) | [Screenshot](docs/widget-minimal-light.png) |
+| Minimal · 65% cards | [Screenshot](docs/widget-demo.png) | [Screenshot](docs/widget-minimal-light.png) |
 | Glass · 38% cards, subtle borders | [Screenshot](docs/widget-glass-dark.png) | [Screenshot](docs/widget-glass-light.png) |
 | Floating · 0% cards, text and meters | [Screenshot](docs/widget-floating-dark.png) | [Screenshot](docs/widget-floating-light.png) |
-| Classic · 90% cards, compact title | [Screenshot](docs/widget-classic-dark.png) | [Screenshot](docs/widget-classic-light.png) |
+| Classic · 90% cards, more spacing | [Screenshot](docs/widget-classic-dark.png) | [Screenshot](docs/widget-classic-light.png) |
 
 All screenshots use synthetic readings. All four presets leave the desktop surface transparent.
 
