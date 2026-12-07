@@ -133,6 +133,10 @@ Item {
                                         horizontalAlignment: Text.AlignRight
                                         color: pane.colors[card.modelData.status_tone] || card.modelData.status_color
                                         text: card.modelData.status
+                                        Accessible.name: card.modelData.connection_detail || text
+                                        HoverHandler { id: statusHover }
+                                        ToolTip.visible: statusHover.hovered && !!card.modelData.connection_detail
+                                        ToolTip.text: card.modelData.connection_detail || ""
                                     }
 
                                     Caption {
@@ -161,6 +165,11 @@ Item {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             text: meter.modelData.name + (meter.modelData.freshness === "stale" ? " (stale)" : "")
+                                            Accessible.name: text
+                                                + (meter.modelData.detail ? ", " + meter.modelData.detail : "")
+                                            HoverHandler { id: meterHover }
+                                            ToolTip.visible: meterHover.hovered && !!meter.modelData.detail
+                                            ToolTip.text: meter.modelData.detail || ""
                                         }
 
                                         Item {
@@ -183,6 +192,7 @@ Item {
                                         Caption {
                                             Layout.row: 0
                                             Layout.column: 2
+                                            wrapMode: Text.NoWrap
                                             horizontalAlignment: Text.AlignRight
                                             text: meter.modelData.display
                                             color: pane.ink
@@ -193,8 +203,10 @@ Item {
                                             Layout.column: 3
                                             visible: pane.appearance.showCountdowns && text.length > 0
                                             horizontalAlignment: Text.AlignRight
-                                            text: meter.modelData.countdown === "—" ? "" : meter.modelData.countdown
-                                            Accessible.name: text ? "Resets in " + text : ""
+                                            text: meter.modelData.reset_period
+                                                  || (meter.modelData.countdown === "—" ? "" : meter.modelData.countdown)
+                                            Accessible.name: meter.modelData.reset_period ? "Resets " + text.toLowerCase()
+                                                                                           : (text ? "Resets in " + text : "")
                                         }
                                     }
                                 }

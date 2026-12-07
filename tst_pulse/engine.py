@@ -4,9 +4,10 @@ import sqlite3
 import time
 
 from . import storage
+from .additional import OPENROUTER_ALLOWANCE, OPENROUTER_FREE_WINDOW, OPENROUTER_SPEND
 from .history import History, history_path, retention
 from .model import METRIC_KINDS, UNITS, ProviderError, amount, countdown, metric_text, percentage, timestamp
-from .providers import DEFAULTS, PROVIDERS, changed_providers, configured, definition, identity, valid_id
+from .providers import DEFAULTS, PROVIDERS, changed_providers, definition, enabled_providers, identity, valid_id
 from .intelligence import assess, forecast, recommend
 from .theme import meter_tone, palette
 
@@ -21,6 +22,8 @@ def iso(value):
 
 def due(state, manual, key="codex"):
     attempted = timestamp(state.get("attempted_at")) or 0
+    if identity(key) == "openrouter" and state.get("error_code") == "not_authenticated":
+        return 0
     if attempted > time.time() + 60 and state.get("error_code") != "rate_limited":
         return 0
     if state.get("error_code"):
@@ -42,7 +45,7 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             return
         if config is not None:
             settings = storage.read(config)
-            if not any(row["id"] == key and row["enabled"] for row in configured(settings)):
+            if key not in enabled_providers(settings):
                 return
         state = storage.read(path)
         if settings.get("paused") or key == "claude":
@@ -74,7 +77,8 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             old_metrics = measurements(state, "metrics")
             for row in snapshot.metrics:
                 saved = old_metrics.get(row.name, {})
-                if row.value is None and saved.get("unit") == row.unit and amount(saved.get("value")) is not None:
+                if (row.value is None and saved.get("unit") == row.unit
+                        and amount(saved.get("value"), signed=row.kind == "balance") is not None):
                     metrics[row.name] = saved
                 else:
                     metrics[row.name] = {
@@ -88,7 +92,7 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             storage.write(path, state)
             if history:
                 policy = storage.read(config) if config is not None else settings
-                if not any(row["id"] == key and row["enabled"] for row in configured(policy)):
+                if key not in enabled_providers(policy):
                     return
                 try:
                     history.record(key, snapshot, now, retention(policy), policy.get("notifications", True) is True)
@@ -155,13 +159,15 @@ def provider_view(key, state, now, price, *, demo=False, refreshing=False, color
 
     metrics = []
     data = measurements(state, "metrics")
+    if identity(key) == "openrouter":
+        data = {name: row for name, row in data.items() if name in (OPENROUTER_ALLOWANCE, OPENROUTER_SPEND)}
     if not data:
         data = {name: {"unit": unit, "kind": kind} for name, unit, kind in provider.metrics}
     for name, row in data.items():
         unit, kind = row.get("unit"), row.get("kind")
         if unit not in UNITS or kind not in METRIC_KINDS:
             continue
-        value = amount(row.get("value"))
+        value = amount(row.get("value"), signed=kind == "balance")
         display = fields(name, row, value)
         metrics.append(display | {"value": value, "unit": unit, "kind": kind, "display": metric_text(value, unit),
                                   "color": colors["yellow" if display["freshness"] == "stale" else "blue"]})
@@ -235,7 +241,7 @@ class Engine:
         self.reload()
 
     def enabled(self):
-        return [row["id"] for row in configured(self.settings) if row["enabled"]]
+        return enabled_providers(self.settings)
 
     def clear_cache(self):
         if self.demo:
@@ -345,7 +351,11 @@ class Engine:
                 if reset and self.settings.get("absolute_reset") and not self.demo:
                     row["countdown"] = datetime.fromisoformat(reset).astimezone().strftime("%m/%d %H:%M")
                 row["fill"] = row["remaining"] if self.settings.get("remaining") else row["used"]
-                if self.settings.get("remaining") and row["remaining"] is not None:
+                if identity(key) == "openrouter" and row["name"] == OPENROUTER_FREE_WINDOW:
+                    row["fill"] = row["used"]
+                    if row["remaining"] is not None:
+                        row["display"] = f'{row["remaining"]:.0f}% left'
+                elif self.settings.get("remaining") and row["remaining"] is not None:
                     percent_format = ".0f" if key == "antigravity" else "g"
                     row["display"] = f'{row["remaining"]:{percent_format}}% left'
                 elif key == "antigravity" and row["used"] is not None:

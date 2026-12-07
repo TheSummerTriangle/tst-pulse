@@ -214,4 +214,27 @@ pane.setProperty("textSize", 150)
 frame("Classic")
 assert scroll.property("contentHeight") > scroll.height()
 assert (pane.width(), pane.height()) == (192, 112)
+
+# The OpenRouter row uses the same meter at desktop and compact widths.
+router = {
+    "name": "OpenRouter", "health": "Available", "freshness": "live",
+    "status": "Live", "status_tone": "green",
+    "rows": [
+        {"name": "Requests", "display": "100% left", "reset_period": "Daily",
+         "detail": "Daily allowance: 73 req", "used": 0, "fill": 0, "tone": "green"},
+        {"name": "Spending", "display": "$0.21", "tone": "blue", "countdown": "—"},
+    ],
+}
+pane.setProperty("providers", [router])
+pane.setHeight(180)
+for width in (248, 340):
+    pane.setWidth(width)
+    frame("Floating")
+    labels = {item.property("text"): item for item in visual_items(pane) if item.isVisible()}
+    for label in ("Requests", "100% left", "Daily", "Spending", "$0.21"):
+        item = labels[label]
+        assert item.width() >= item.implicitWidth() - 1, (width, label, item.width(), item.implicitWidth())
+    request, reading, period = (labels[label] for label in ("Requests", "100% left", "Daily"))
+    assert request.x() + request.width() <= reading.x()
+    assert reading.x() + reading.width() <= period.x()
 """

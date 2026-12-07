@@ -42,8 +42,8 @@ class Snapshot:
     available: bool | None = None
 
 
-def amount(value):
-    if type(value) in (float, int) and 0 <= value <= 1e15:
+def amount(value, *, signed=False):
+    if type(value) in (float, int) and (-1e15 if signed else 0) <= value <= 1e15:
         return value
     return None
 
@@ -52,6 +52,8 @@ def metric_text(value, unit):
     if value is None:
         return "—"
     if unit == "usd":
+        if value < 0:
+            return f"-${abs(value):,.2f}" if value <= -0.01 else ">-$0.01"
         return f"${value:,.2f}" if value >= 0.01 or value == 0 else "<$0.01"
     if unit == "cny":
         return f"¥{value:,.2f}"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Show OpenRouter daily requests in the shared Plasma meter with a used-request bar and whole-percent remaining.
+- Read the real free-request quota and daily spending with an existing OpenCode or OpenRouter key. Account credits use the optional management key.
+
 ## 1.1.1
 
 - Shorten Google Antigravity's weekly quota label to **Weekly**.

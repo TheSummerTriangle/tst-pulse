@@ -44,13 +44,13 @@ On desktop, **Pin** keeps the window above others. Closing it hides it to the tr
 | Claude Code | Manually enter a snapshot from the native `/usage` screen | Manual entry verified |
 | OpenCode Go | Subscription meters from the Go usage API and OpenCode's existing Go API entry, or `OPENCODE_GO_API_KEY` | Live against the Go endpoint |
 | Google Antigravity | Five-hour and weekly model-group quotas and reset times from `agy usage --json` | Weekly Gemini quota and reset verified live. Five-hour parsing verified with synthetic fixtures. |
-| OpenRouter | Monthly USD usage and remaining budget for the key in `OPENROUTER_API_KEY` | Synthetic fixtures, live pending |
-| OpenRouter Credits | Prepaid USD credit balance using the explicitly supplied `OPENROUTER_MANAGEMENT_KEY` | Synthetic fixtures, live pending |
+| OpenRouter | Daily free requests and daily key spending when reported. Uses `OPENROUTER_API_KEY` or the key saved in OpenCode | Live against the key endpoint |
+| OpenRouter Credits | Optional account credit balance in USD using `OPENROUTER_MANAGEMENT_KEY` | Synthetic fixtures, live pending |
 | GitHub Copilot | Personal AI-credit usage and net monthly USD from `TST_PULSE_COPILOT_TOKEN` with **Plan: read**. Legacy premium requests are available with `"copilot_report": "premium"` | Synthetic fixtures, live pending |
 | Local Inference | Aggregate input/output tokens, requests and an optional availability heartbeat | Synthetic fixtures |
 | DeepSeek API | Balance and availability from the documented API, with USD and CNY kept separate | Synthetic fixtures, live pending |
 
-OpenRouter key usage measures one key. Credit balance measures the account. GitHub personal billing measures usage billed directly to the individual. Organization and enterprise billing require different access and are outside this adapter. [OpenRouter key API](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) · [OpenRouter credits API](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) · [GitHub billing API](https://docs.github.com/en/rest/billing/usage)
+OpenRouter daily spending measures one key. The optional management key enables a separate account credit balance, calculated as total credits purchased minus total usage. GitHub personal billing measures usage billed directly to the individual. Organization and enterprise billing require different access and are outside this adapter. [OpenRouter key API](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key) · [OpenRouter credits API](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) · [GitHub billing API](https://docs.github.com/en/rest/billing/usage)
 
 Gemini CLI exposes `/stats model` interactively. Headless prompting and session-log scraping are outside TST Pulse, and unattended startup with hooks disabled has not been verified. The OpenCode Zen documentation exposes credit information in the console and cost in inference responses. Neither provides a verified read-only balance endpoint for Zen here. [Gemini CLI usage](https://geminicli.com/docs/resources/quota-and-pricing/) · [OpenCode billing](https://opencode.ai/docs/console/billing/)
 
@@ -99,7 +99,7 @@ The footer totals configured monthly subscription prices. API spending and prepa
 
 ## Recommendations and estimates
 
-Availability checks use all applicable quota windows. An exhausted weekly or monthly window blocks selection. Recommendations use your preference and current state, without comparing percentages across different services. Set an optional USD budget using `tst-pulse --budget openrouter 15` or a preference with `tst-pulse --prefer codex`. Local Inference is recommended only with an explicit fresh `"available": true` heartbeat in its aggregate file.
+Availability checks use all applicable quota windows. An exhausted weekly or monthly window blocks selection. Recommendations use your preference and current state, without comparing percentages across different services. Set a preference with `tst-pulse --prefer codex`. Local Inference is recommended only with an explicit fresh `"available": true` heartbeat in its aggregate file.
 
 Exhaustion estimates need at least five comparable, recent samples in one reset cycle. The estimator rejects sparse, irregular, stale, or decreasing series, and suppresses projections beyond the next known reset. Estimates are shown as `est.` with a countdown.
 

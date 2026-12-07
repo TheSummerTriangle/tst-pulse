@@ -1,7 +1,7 @@
-# TST Pulse 1.1.1
+# TST Pulse 1.1.2
 
-Google Antigravity's weekly quota rows now read **Weekly**. Used and remaining percentages display as whole numbers across the desktop app, terminal, and Plasma widget. Recorded readings retain their precision.
+OpenRouter now uses the same compact Plasma meter as the other providers. **Requests** shows the percentage left as a whole number and fills the bar according to requests used. **Daily** identifies the reset period. Hover over **Requests** to see the allowance reported by OpenRouter.
+
+TST Pulse can reuse a regular key saved in OpenCode or use `OPENROUTER_API_KEY`. Daily spending appears when reported. The separate credits card uses the optional `OPENROUTER_MANAGEMENT_KEY`.
 
 Download the Linux archive and run `./install.sh`. The optional Plasma package has its own `./install.sh`. Upgrades retain local settings and history. This release accepts manual Claude Code usage snapshots. Use `SHA256SUMS` to verify downloads.
-
-See the [setup guide](https://github.com/TheSummerTriangle/tst-pulse/blob/v1.1.1/README.md#google-antigravity-setup).
