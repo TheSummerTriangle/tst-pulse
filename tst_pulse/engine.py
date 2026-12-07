@@ -338,15 +338,22 @@ class Engine:
             budgets = self.settings.get("budgets")
             budget = budgets.get(key) if isinstance(budgets, dict) else None
             view["health"], view["reason"] = assess(view, now, budget)
+            if forecasts:
+                self.add_forecasts(view, state, now)
             for row in view["windows"]:
                 reset = row["reset_at"]
                 if reset and self.settings.get("absolute_reset") and not self.demo:
                     row["countdown"] = datetime.fromisoformat(reset).astimezone().strftime("%m/%d %H:%M")
                 row["fill"] = row["remaining"] if self.settings.get("remaining") else row["used"]
                 if self.settings.get("remaining") and row["remaining"] is not None:
-                    row["display"] = f'{row["remaining"]:g}% left'
-            if forecasts:
-                self.add_forecasts(view, state, now)
+                    percent_format = ".0f" if key == "antigravity" else "g"
+                    row["display"] = f'{row["remaining"]:{percent_format}}% left'
+                elif key == "antigravity" and row["used"] is not None:
+                    row["display"] = f'{row["used"]:.0f}%'
+                if key == "antigravity":
+                    period = row["name"].partition(" · ")[2].partition(" (")[0]
+                    if period == "Weekly":
+                        row["name"] = "Weekly"
             views.append(view)
         return views
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Shorten Google Antigravity's weekly quota label to **Weekly**.
+- Round Antigravity's displayed used and remaining percentages to whole numbers while retaining the recorded precision.
+
 ## 1.1.0
 
 - Add Google Antigravity model quotas and reset times to the desktop dashboard, terminal, and Plasma widget using the official Antigravity CLI.
