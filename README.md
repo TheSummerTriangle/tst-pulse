@@ -43,7 +43,7 @@ On desktop, **Pin** keeps the window above others. Closing it hides it to the tr
 | Codex | ChatGPT rate limits from the installed app-server | Live against native `/status` |
 | Claude Code | Manually enter a snapshot from the native `/usage` screen | Manual entry verified |
 | OpenCode Go | Subscription meters from the Go usage API and OpenCode's existing Go API entry, or `OPENCODE_GO_API_KEY` | Live against the Go endpoint |
-| Google Antigravity | Five-hour and weekly model-group quotas and reset times from `agy usage --json` | Synthetic fixtures, signed-in verification pending |
+| Google Antigravity | Five-hour and weekly model-group quotas and reset times from `agy usage --json` | Weekly Gemini quota and reset verified live. Five-hour parsing verified with synthetic fixtures. |
 | OpenRouter | Monthly USD usage and remaining budget for the key in `OPENROUTER_API_KEY` | Synthetic fixtures, live pending |
 | OpenRouter Credits | Prepaid USD credit balance using the explicitly supplied `OPENROUTER_MANAGEMENT_KEY` | Synthetic fixtures, live pending |
 | GitHub Copilot | Personal AI-credit usage and net monthly USD from `TST_PULSE_COPILOT_TOKEN` with **Plan: read**. Legacy premium requests are available with `"copilot_report": "premium"` | Synthetic fixtures, live pending |
