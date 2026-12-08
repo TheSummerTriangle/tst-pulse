@@ -41,6 +41,8 @@ Item {
                 value = Math.max(value, Math.ceil(progressFont.advanceWidth(row.display)))
                 if (pane.appearance.showCountdowns && row.countdown && row.countdown !== "—")
                     reset = Math.max(reset, Math.ceil(progressFont.advanceWidth(row.countdown)))
+                if (row.balance_text)
+                    reset = Math.max(reset, Math.ceil(progressFont.advanceWidth(row.balance_text)))
             }
         }
         return {value, reset}
@@ -128,26 +130,18 @@ Item {
         Caption {
             Layout.row: 0
             Layout.column: 3
-            visible: pane.appearance.showCountdowns && meter.quota && pane.quotaColumns.reset > 0
+            visible: !!meter.modelData.balance_text
+                     || (pane.appearance.showCountdowns && meter.quota && pane.quotaColumns.reset > 0)
             Layout.minimumWidth: pane.quotaColumns.reset
             Layout.preferredWidth: Layout.minimumWidth
             Layout.maximumWidth: Layout.minimumWidth
             horizontalAlignment: Text.AlignRight
             wrapMode: Text.NoWrap
-            text: meter.modelData.countdown === "—" ? "" : meter.modelData.countdown
-            Accessible.name: text ? "Resets in " + text : ""
-        }
-
-        Caption {
-            objectName: "progressBalance"
-            visible: !!meter.modelData.balance_text
-            Layout.row: meter.stacked ? 2 : 1
-            Layout.column: 0
-            Layout.columnSpan: 4
-            Layout.fillWidth: true
-            wrapMode: Text.NoWrap
-            horizontalAlignment: Text.AlignRight
-            text: meter.modelData.balance_text || ""
+            text: meter.modelData.balance_text
+                  || (meter.modelData.countdown === "—" ? "" : meter.modelData.countdown || "")
+            Accessible.name: meter.modelData.balance_text
+                             ? text + " available"
+                             : (text ? "Resets in " + text : "")
         }
     }
 
