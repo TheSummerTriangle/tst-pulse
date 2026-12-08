@@ -3,6 +3,7 @@ import json
 import re
 from shlex import quote
 import sqlite3
+import subprocess
 import sys
 
 from . import __version__
@@ -89,6 +90,7 @@ def main():
     display.add_argument("--provider", nargs=2, metavar=("ACTION", "ID"), help="add, remove, enable, disable, up or down")
     display.add_argument("--theme", choices=tuple(PALETTES), help="save a Catppuccin theme")
     display.add_argument("--widget", action="store_true", help="cache-only normalized Plasma view")
+    display.add_argument("--setup-widget-monitor", action="store_true", help=argparse.SUPPRESS)
     display.add_argument("--diagnostic-export", action="store_true", help="print sanitized status JSON without polling")
     display.add_argument("--clear-cache", action="store_true", help="clear usage caches without changing credentials")
     display.add_argument("--pause", choices=("on", "off"), help="pause or resume polling in running interfaces")
@@ -104,8 +106,17 @@ def main():
     args = parser.parse_args()
     if args.demo and any((args.doctor, args.providers, args.clear_history, args.claude_workspace,
                           args.use_claude_workspace, args.provider, args.theme, args.clear_cache, args.pause,
-                          args.privacy, args.private_claude, args.manual_claude, args.prefer, args.budget)):
+                          args.privacy, args.private_claude, args.manual_claude, args.prefer, args.budget,
+                          args.setup_widget_monitor)):
         parser.error("this operation requires live mode")
+    if args.setup_widget_monitor:
+        from .startup import setup_widget_monitor
+        try:
+            setup_widget_monitor()
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not set up TST Pulse background monitoring. {error}", file=sys.stderr)
+            return 1
+        return 0
     engine = Engine(demo=args.demo)
     try:
         if args.widget or args.diagnostic_export:

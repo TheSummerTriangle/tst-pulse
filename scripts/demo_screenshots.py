@@ -36,7 +36,7 @@ def main():
     console.print(dashboard(engine.views(), 81, demo=True, interactive=True, colors=colors,
                             recommendation=engine.recommendation(engine.views())))
     terminal_theme = TerminalTheme((24, 24, 37), (205, 214, 244), [(0, 0, 0)] * 8)
-    svg = console.export_svg(title="TST Pulse Terminal · Demo", theme=terminal_theme, unique_id="tst-pulse-demo")
+    svg = console.export_svg(title="TST Pulse Terminal (Demo)", theme=terminal_theme, unique_id="tst-pulse-demo")
     svg = re.sub(r"@font-face\s*\{[^}]*\}", "", svg)
     svg = svg.replace("Fira Code", "JetBrains Mono")
     (docs / "terminal-demo.svg").write_text("\n".join(line.rstrip() for line in svg.splitlines()) + "\n", encoding="utf-8")

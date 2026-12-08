@@ -1,13 +1,17 @@
 """Documented billing endpoints and an opt-in local aggregate source."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import time
 import re
 
-from . import http, storage
-from .model import Metric, ProviderError, Snapshot, amount
+from . import credentials, http, opencode, storage
+from .model import Metric, ProviderError, Snapshot, Usage, amount, consumed_percent
 
 OPENROUTER_KEY = "https://openrouter.ai/api/v1/key"
 OPENROUTER_CREDITS = "https://openrouter.ai/api/v1/credits"
+OPENROUTER_FREE_WINDOW = "Daily free requests"
+OPENROUTER_ALLOWANCE = "Daily free allowance"
+OPENROUTER_SPEND = "Daily key spending"
+OPENROUTER_BALANCE = "Credits available"
 GITHUB = "https://api.github.com"
 GITHUB_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"}
 
@@ -19,21 +23,74 @@ def payload_data(payload):
     return data
 
 
-def openrouter(_settings):
-    key = http.authorized_key("OPENROUTER_API_KEY", _settings)
-    data = payload_data(http.get(OPENROUTER_KEY, key, "OpenRouter"))
-    return Snapshot([], metrics=(
-        Metric("Monthly key usage", amount(data.get("usage_monthly")), "usd", "spend"),
-        Metric("Key budget left", amount(data.get("limit_remaining")), "usd", "budget"),
+def next_utc_midnight(now=None):
+    """Return the next 00:00 UTC, when OpenRouter resets free-model daily requests."""
+    current = now if now is not None else datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(timezone.utc)
+    return (current + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def openrouter_key(settings, *, management=False):
+    if management:
+        key = credentials.management_key(settings)
+        if not key:
+            raise ProviderError("missing_credentials", "Add an OpenRouter Management API key in Settings.")
+        if not http.valid_key(key):
+            raise ProviderError("invalid_credentials", "The configured management key has an invalid format.")
+        return key
+    key = http.environment_key("OPENROUTER_API_KEY", settings)
+    discovery = not settings.get("_account_alias")
+    if not key and discovery:
+        key = opencode.saved_openrouter_key()
+    if not key:
+        hint = "Set the account-specific key." if settings.get("_account_alias") else (
+            "Connect OpenRouter in OpenCode or set OPENROUTER_API_KEY.")
+        raise ProviderError("missing_credentials", hint)
+    if not http.valid_key(key):
+        raise ProviderError("invalid_credentials", "The configured OpenRouter key has an invalid format.")
+    return key
+
+
+def openrouter(settings):
+    data = payload_data(http.get(
+        OPENROUTER_KEY, openrouter_key(settings), "OpenRouter", rejected_key_code="invalid_credentials",
+        auth_hint="Check that the regular API key is valid and authorized.",
     ))
+    if data.get("is_management_key") is True or data.get("is_provisioning_key") is True:
+        raise ProviderError("forbidden", "OpenRouter usage requires a regular API key.")
+    quota = data.get("free_model_daily_requests")
+    limit, remaining, used = (
+        tuple(amount(quota.get(field)) for field in ("limit", "remaining", "used"))
+        if isinstance(quota, dict) else (None, None, None)
+    )
+    if used is None and limit is not None and remaining is not None and remaining <= limit:
+        used = limit - remaining
+    used_percent = consumed_percent(used, limit)
+    reset_at = next_utc_midnight().timestamp()
+    metrics = [Metric(OPENROUTER_ALLOWANCE, limit, "requests", "count", consumed=used)]
+    daily = amount(data.get("usage_daily"))
+    if daily is not None:
+        metrics.append(Metric(OPENROUTER_SPEND, daily, "usd", "spend"))
+    return Snapshot([Usage(OPENROUTER_FREE_WINDOW, used_percent, reset_at)], metrics=tuple(metrics))
 
 
-def openrouter_credits(_settings):
-    key = http.authorized_key("OPENROUTER_MANAGEMENT_KEY", _settings)
-    data = payload_data(http.get(OPENROUTER_CREDITS, key, "OpenRouter credits"))
+def openrouter_credits_with_key(key):
+    if not http.valid_key(key):
+        raise ProviderError("invalid_credentials", "The management API key has an invalid format.")
+    data = payload_data(http.get(
+        OPENROUTER_CREDITS, key, "OpenRouter credits",
+        rejected_key_code="invalid_credentials", auth_hint="Check that the management key is valid and authorized.",
+    ))
     purchased, used = amount(data.get("total_credits")), amount(data.get("total_usage"))
-    balance = max(0, purchased - used) if purchased is not None and used is not None else None
-    return Snapshot([], metrics=(Metric("Credits available", balance, "usd", "balance"),))
+    balance = purchased - used if purchased is not None and used is not None else None
+    return Snapshot([], metrics=(Metric(OPENROUTER_BALANCE, balance, "usd", "balance",
+                                        consumed=used, capacity=purchased),))
+
+
+def openrouter_credits(settings):
+    return openrouter_credits_with_key(openrouter_key(settings, management=True))
 
 
 def copilot_metrics(payload, *, report="ai_credit"):

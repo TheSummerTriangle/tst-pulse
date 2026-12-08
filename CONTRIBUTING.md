@@ -2,6 +2,10 @@
 
 TST Pulse targets Linux with Python 3.10+, Qt Quick and Rich. Run `python -m unittest discover -s tests -v` with the runtime dependencies installed. Test the desktop and the narrow terminal dashboard. Use synthetic provider fixtures for tests and artifacts.
 
+## Interface design
+
+Every visible element should communicate useful information or provide a necessary control. Lead with the provider, usage window, reading, progress, reset countdown, and meaningful status. Keep labels and alignment consistent, retain warnings where users need them, and put secondary detail in settings, diagnostics, or tooltips. Check narrow and short layouts on the installed Plasma desktop, including edits and a shell restart.
+
 ## Providers
 
 Declare new adapters in `tst_pulse/providers.py`. Include authentication, transport, refresh intervals, supported measurements, and verification status. Return a `Snapshot` with quota `Usage` windows or typed `Metric` values. Retain the units supplied by the provider. Cumulative token and request counts, credit balances, API charges, prepaid balances, budgets, and subscription percentages have separate meanings.

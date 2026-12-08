@@ -32,6 +32,8 @@ class Metric:
     unit: str
     kind: str
     reset_at: float | None = None
+    consumed: float | None = None
+    capacity: float | None = None
 
 
 @dataclass(frozen=True)
@@ -42,8 +44,8 @@ class Snapshot:
     available: bool | None = None
 
 
-def amount(value):
-    if type(value) in (float, int) and 0 <= value <= 1e15:
+def amount(value, *, signed=False):
+    if type(value) in (float, int) and (-1e15 if signed else 0) <= value <= 1e15:
         return value
     return None
 
@@ -52,6 +54,8 @@ def metric_text(value, unit):
     if value is None:
         return "—"
     if unit == "usd":
+        if value < 0:
+            return f"-${abs(value):,.2f}" if value <= -0.01 else ">-$0.01"
         return f"${value:,.2f}" if value >= 0.01 or value == 0 else "<$0.01"
     if unit == "cny":
         return f"¥{value:,.2f}"
@@ -63,6 +67,10 @@ def percentage(value):
     if type(value) in (float, int) and 0 <= value <= 100:
         return value
     return None
+
+
+def consumed_percent(used, capacity):
+    return 100 * min(used, capacity) / capacity if used is not None and capacity else None
 
 
 def timestamp(value):
@@ -98,6 +106,11 @@ def latest_update(views):
 
 
 def label(view, colors):
+    health = view["health"]
+    if health in ("Exhausted", "Disconnected"):
+        return health, colors["red"]
+    if health in ("Approaching limit", "Reset soon"):
+        return health, colors["yellow"]
     if view["refreshing"]:
         return "Refreshing", colors["blue"]
     if view["connection"] == "manual" and view["freshness"] == "live":
@@ -106,6 +119,6 @@ def label(view, colors):
         "live": ("Live", "green"),
         "stale": ("Stale", "yellow"),
         "unavailable": ("Unavailable", "red"),
-        "demo": ("Demo", "blue"),
+        "demo": ("Available", "green") if health == "Available" else ("Usage reported", "blue"),
     }[view["freshness"]]
     return name, colors[tone]

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import re
 
-from . import additional, claude, codex, opencode
+from . import additional, antigravity, claude, codex, credentials, opencode
 from .model import COOLDOWN, POLL, Snapshot
 
 
@@ -35,11 +35,15 @@ PROVIDERS = {
     "go": Provider("OpenCode Go", "OpenCode Go usage API", "subscription", "Existing OpenCode Go key",
                    opencode.fetch, windows=("Five-hour", "Weekly", "Monthly"), price=10, accent="green", cli="opencode",
                    unavailable_metrics=("Free-model quota",)),
-    "openrouter": Provider("OpenRouter", "OpenRouter key API", "metered", "OPENROUTER_API_KEY", additional.openrouter,
-                           metrics=(("Monthly key usage", "usd", "spend"), ("Key budget left", "usd", "budget")),
-                           verification="fixture tested · live pending"),
-    "router-credits": Provider("OpenRouter Credits", "OpenRouter credits API", "prepaid", "OPENROUTER_MANAGEMENT_KEY",
-                               additional.openrouter_credits, metrics=(("Credits available", "usd", "balance"),),
+    "antigravity": Provider("Google Antigravity", "Antigravity CLI usage", "subscription",
+                            "Google login in Antigravity CLI 1.5.22+", antigravity.fetch,
+                            cli="agy", transport="CLI JSON"),
+    "openrouter": Provider("OpenRouter", "OpenRouter key API", "metered", "OpenCode or OPENROUTER_API_KEY",
+                           additional.openrouter, windows=(additional.OPENROUTER_FREE_WINDOW,),
+                           metrics=((additional.OPENROUTER_ALLOWANCE, "requests", "count"),)),
+    "router-credits": Provider("OpenRouter Credits", "OpenRouter credits API", "prepaid",
+                               "Management API key in OpenRouter settings",
+                               additional.openrouter_credits, metrics=((additional.OPENROUTER_BALANCE, "usd", "balance"),),
                                verification="fixture tested · live pending"),
     "copilot": Provider("GitHub Copilot", "GitHub personal Copilot billing", "metered",
                         "TST_PULSE_COPILOT_TOKEN · Plan: read", additional.copilot,
@@ -77,24 +81,50 @@ DEFAULTS = ("codex", "claude", "go")
 DEFERRED_CLIS = {"Gemini CLI": "gemini"}
 
 
-def configured(settings):
+def configured(settings, *, include_optional=True):
     stored = settings.get("providers")
-    if not isinstance(stored, list):
-        return [{"id": key, "enabled": True} for key in DEFAULTS]
-    records = {}
-    for row in stored:
-        if isinstance(row, dict) and isinstance(row.get("id"), str) and valid_id(row["id"]):
-            records.setdefault(row["id"], {"id": row["id"], "enabled": row.get("enabled") is True})
+    if isinstance(stored, list):
+        records = {}
+        for row in stored:
+            if isinstance(row, dict) and valid_id(row.get("id")):
+                records.setdefault(row["id"], {"id": row["id"], "enabled": row.get("enabled") is True})
+    else:
+        records = {key: {"id": key, "enabled": True} for key in DEFAULTS}
+    if include_optional:
+        for key, row in tuple(records.items()):
+            if identity(key) == "openrouter" and row["enabled"] and has_management_key(key):
+                credits = "router-credits" + key[len("openrouter"):]
+                records.setdefault(credits, {"id": credits, "enabled": True})
     return list(records.values())
 
 
+def has_management_key(key):
+    return credentials.has_management_key({"_account_alias": key.partition(":")[2]})
+
+
+def enabled_providers(settings):
+    return [row["id"] for row in configured(settings)
+            if row["enabled"] and (identity(row["id"]) != "router-credits" or has_management_key(row["id"]))]
+
+
 def changed_providers(settings, action, key):
-    entries = configured(settings)
+    entries = configured(settings, include_optional=False)
     index = next((i for i, row in enumerate(entries) if row["id"] == key), None)
+    if index is None and identity(key) == "router-credits":
+        optional = next((row for row in configured(settings) if row["id"] == key), None)
+        if optional is not None:
+            index = len(entries)
+            entries.append(optional)
     if action == "add" and index is None and valid_id(key):
         entries.append({"id": key, "enabled": True})
     elif index is not None:
-        if action == "remove":
+        if action == "remove" and identity(key) == "router-credits":
+            regular = "openrouter" + key[len("router-credits"):]
+            entries.pop(index)
+            # An explicit opt-out is needed when the regular card would add credits again.
+            if any(row["id"] == regular and row["enabled"] for row in entries):
+                entries.insert(index, {"id": key, "enabled": False})
+        elif action == "remove":
             entries.pop(index)
         elif action in ("enable", "disable"):
             entries[index]["enabled"] = action == "enable"

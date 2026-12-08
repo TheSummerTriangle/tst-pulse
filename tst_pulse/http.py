@@ -11,12 +11,21 @@ import urllib.request
 from .model import ProviderError
 
 
-def authorized_key(variable, settings=None):
+def environment_key(variable, settings=None):
     alias = (settings or {}).get("_account_alias")
     if alias:
         variable += "_" + alias.upper().replace("-", "_")
-    key = os.environ.get(variable)
-    if not isinstance(key, str) or not re.fullmatch(r"[!-~]{1,1024}", key):
+    return os.environ.get(variable)
+
+
+def valid_key(key):
+    return isinstance(key, str) and re.fullmatch(r"[!-~]{1,1024}", key) is not None
+
+
+def authorized_key(variable, settings=None):
+    alias = (settings or {}).get("_account_alias")
+    key = environment_key(variable, settings)
+    if not valid_key(key):
         raise ProviderError("not_authenticated", "Supply the account-specific key through the environment."
                             if alias else f"Supply an authorized key through {variable}.")
     return key
@@ -40,7 +49,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def get(url, key, provider, *, headers=None, size=131072, auth_hint="Check the authorized key or entitlement."):
+def get(url, key, provider, *, headers=None, size=131072, auth_hint="Check the authorized key or entitlement.",
+        rejected_key_code="not_authenticated"):
     from . import __version__
     request = urllib.request.Request(url, headers={
         "Authorization": f"Bearer {key}", "Accept": "application/json",
@@ -66,7 +76,7 @@ def get(url, key, provider, *, headers=None, size=131072, auth_hint="Check the a
                 if reset.isascii() and reset.isdecimal() and len(reset) <= 12:
                     wait = max(wait, int(reset) - datetime.now(timezone.utc).timestamp())
                 raise ProviderError("rate_limited", f"{provider} rate-limited the usage read.", wait) from None
-            code = {401: "not_authenticated", 403: "forbidden", 404: "not_found"}.get(error.code, "api_error")
+            code = {401: rejected_key_code, 403: "forbidden", 404: "not_found"}.get(error.code, "api_error")
             hint = f" {auth_hint}" if code != "api_error" else ""
             raise ProviderError(code, f"{provider} usage request failed (HTTP {error.code}).{hint}", wait) from None
     except ValueError:

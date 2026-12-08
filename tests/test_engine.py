@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -16,6 +17,9 @@ class EngineTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.cache = self.root / "codex.json"
+        environment = patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "config")})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def test_expiration_and_reset_unknowns(self):
         now = 2000

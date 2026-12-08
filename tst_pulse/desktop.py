@@ -1,21 +1,24 @@
 import os
 from pathlib import Path
+import signal
 import sys
 import sqlite3
 import time
 
 from PySide6.QtCore import QObject, Property, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QFont, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import storage
+from . import additional, credentials, storage
 from .engine import subscription_total
 from .history import retention
 from .model import ProviderError, label, latest_update, metric_text
 from .process import executable
-from .providers import PROVIDERS, configured, definition, valid_id
-from .presentation import autostart_path, set_autostart
+from .providers import PROVIDERS, configured, definition, identity, valid_id
+from .presentation import provider_cards
+from .startup import autostart_enabled, set_autostart
 from .theme import PALETTES, palette
 
 UI = Path(__file__).parent / "ui"
@@ -28,7 +31,7 @@ class Controller(QObject):
     pinnedChanged = Signal()
     settingsChanged = Signal()
 
-    def __init__(self, engine):
+    def __init__(self, engine, *, start_hidden=False):
         super().__init__()
         self.engine = engine
         self.data = []
@@ -37,6 +40,7 @@ class Controller(QObject):
         self.window = None
         self.first_run = (not engine.demo and not engine.config.exists()
                           and not any(engine.root.glob("*.json")))
+        self.start_hidden = start_hidden
         self.tray = None
         self.next_notice = 0
         self.last_history_error = ""
@@ -140,7 +144,8 @@ class Controller(QObject):
                          "detected": detected, "kind": provider.kind, "enabled": enabled.get(key, False),
                          "added": key in order, "index": order.get(key, len(order)), "price": price,
                          "auth": provider.authentication, "transport": available,
-                         "verification": provider.verification})
+                         "verification": provider.verification,
+                         "unavailable_metrics": list(provider.unavailable_metrics)})
         return sorted(rows, key=lambda row: row["index"])
 
     @Property("QVariantList", notify=settingsChanged)
@@ -149,7 +154,7 @@ class Controller(QObject):
 
     def tick(self):
         previous = self.engine.settings
-        if not self.first_run:
+        if not self.first_run or self.start_hidden:
             self.engine.refresh()
         if previous is not self.engine.settings:
             self.sync_settings()
@@ -162,7 +167,7 @@ class Controller(QObject):
 
     def deliver_notices(self):
         now = time.monotonic()
-        if self.tray is None or self.options["paused"] or not self.notifications or now < self.next_notice:
+        if self.tray is None or self.engine.settings.get("paused") or not self.notifications or now < self.next_notice:
             return
         self.next_notice = now + 10
         try:
@@ -184,7 +189,7 @@ class Controller(QObject):
         self.settingsChanged.emit()
 
     def update_view(self):
-        views = self.engine.views()
+        views = list(provider_cards(self.engine.views(), self.current_theme))
         for view in views:
             view["status"], view["tone"] = label(view, self.current_theme)
         if self.data != views:
@@ -199,7 +204,10 @@ class Controller(QObject):
     def options(self):
         opts = {name: bool(self.engine.settings.get(name)) for name in
                 ("privacy", "paused", "remaining", "absolute_reset", "comfortable")}
-        return opts | {"autostart": not self.demo and autostart_path().is_file()}
+        return opts | {
+            "autostart": not self.demo and autostart_enabled(),
+            "background_monitoring": bool(self.engine.settings.get("background_monitoring", True)),
+        }
 
     @Property(str, notify=changed)
     def recommendation(self):
@@ -224,6 +232,7 @@ class Controller(QObject):
             self.sync_settings()
             self.update_view()
         except OSError:
+            self.settingsChanged.emit()
             self.set_notice("Could not save preference")
 
     @Slot(str)
@@ -284,6 +293,55 @@ class Controller(QObject):
             return
         self.sync_settings()
         self.tick()
+
+    @Slot(str, str, result=str)
+    def saveManagementKey(self, key, value):
+        if self.demo or not valid_id(key) or identity(key) != "openrouter":
+            return "Management key is unavailable."
+        settings = {"_account_alias": key.partition(":")[2]}
+        try:
+            self.engine.wait()
+            credentials.save_management_key(value.strip(), settings)
+            self.engine.reload()
+            self.engine.refresh_key("router-credits" + key[len("openrouter"):], force=True)
+            self.engine.wait()
+            self.sync_settings()
+            self.update_view()
+        except ProviderError as error:
+            return str(error)
+        except OSError:
+            return "The management API key could not be saved."
+        return "Management key saved · Credits refreshed."
+
+    @Slot(str, result=str)
+    def removeManagementKey(self, key):
+        if self.demo or not valid_id(key) or identity(key) != "openrouter":
+            return "Management key is unavailable."
+        try:
+            credentials.remove_management_key({"_account_alias": key.partition(":")[2]})
+            self.engine.reload()
+            self.sync_settings()
+            self.update_view()
+        except OSError:
+            return "The management API key could not be removed."
+        return "Management key removed."
+
+    @Slot(str, str, result=str)
+    def testManagementKey(self, key, value):
+        if self.demo or not valid_id(key) or identity(key) != "openrouter":
+            return "Management key is unavailable."
+        settings = {"_account_alias": key.partition(":")[2]}
+        try:
+            candidate = value.strip() or credentials.management_key(settings)
+            if not candidate:
+                return "Enter a management API key."
+            snapshot = additional.openrouter_credits_with_key(candidate)
+        except ProviderError as error:
+            return str(error)
+        balance = next((row.value for row in snapshot.metrics if row.name == additional.OPENROUTER_BALANCE), None)
+        if balance is None:
+            return "Connection successful."
+        return f"Connection successful · {metric_text(balance, 'usd')} available."
 
     @Slot(str, float)
     def savePrice(self, key, price):
@@ -361,8 +419,9 @@ class Controller(QObject):
         self.pinnedChanged.emit()
         self.save()
 
+    @Slot()
     def save(self):
-        if self.demo or self.window is None:
+        if self.demo or self.first_run or self.window is None:
             return
         window = self.window
         geometry = {axis: getattr(window, axis)() for axis in ("x", "y", "width", "height")}
@@ -392,15 +451,48 @@ def run(engine, *, start_hidden=False):
     if os.environ.get("DISPLAY") and "QT_QPA_PLATFORM" not in os.environ:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    QApplication.setAttribute(Qt.AA_DisableSessionManager)
     app = QApplication([sys.argv[0], "-name", "tst-pulse"])
     app.setApplicationName("TST Pulse")
     app.setDesktopFileName("tst-pulse")
-    app.setQuitOnLastWindowClosed(False)
     app.setFont(QFont("JetBrains Mono", 10))
     icon = QIcon(str(UI / "tst-pulse.svg"))
     app.setWindowIcon(icon)
 
-    controller = Controller(engine)
+    if engine.demo:
+        return run_window(app, engine, start_hidden)
+
+    address = str(engine.root / ".desktop.sock")
+    with storage.lock(engine.root / ".desktop.lock", blocking=False) as acquired:
+        if not acquired:
+            if start_hidden:
+                return 0
+            client = QLocalSocket()
+            # The first launcher may have taken the lock just before opening its socket.
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                client.connectToServer(address)
+                if client.waitForConnected(100):
+                    client.disconnectFromServer()
+                    return 0
+                time.sleep(0.05)
+            print("Could not open the running TST Pulse window.", file=sys.stderr)
+            return 1
+
+        server = QLocalServer()
+        server.setSocketOptions(QLocalServer.UserAccessOption)
+        QLocalServer.removeServer(address)
+        if not server.listen(address):
+            print(f"Could not open the TST Pulse desktop socket: {server.errorString()}", file=sys.stderr)
+            return 1
+        try:
+            return run_window(app, engine, start_hidden, server)
+        finally:
+            server.close()
+
+
+def run_window(app, engine, start_hidden, server=None):
+    controller = Controller(engine, start_hidden=start_hidden)
     qml = QQmlApplicationEngine()
     controller.setParent(qml)
     qml.rootContext().setContextProperty("pulse", controller)
@@ -411,19 +503,35 @@ def run(engine, *, start_hidden=False):
     window = qml.rootObjects()[0]
     controller.window = window
     restore(window, engine.settings, app)
-    tray = QSystemTrayIcon(icon, app)
+    tray = QSystemTrayIcon(app.windowIcon(), app)
     tray.setToolTip("TST Pulse · Demo" if engine.demo else "TST Pulse")
     menu = QMenu()
+
+    def sync_close_behavior():
+        keep_running = controller.options["background_monitoring"] and QSystemTrayIcon.isSystemTrayAvailable()
+        window.setProperty("closeToTray", keep_running)
+
+    def show_window():
+        sync_close_behavior()
+        controller.update_view()
+        window.show()
+        window.raise_()
+        window.requestActivate()
 
     def toggle_window():
         if window.isVisible():
             controller.save()
             window.hide()
         else:
-            controller.update_view()
-            window.show()
-            window.raise_()
-            window.requestActivate()
+            show_window()
+
+    if server is not None:
+        def activate():
+            while server.hasPendingConnections():
+                server.nextPendingConnection().deleteLater()
+            show_window()
+
+        server.newConnection.connect(activate)
 
     menu.addAction("Show / hide", toggle_window)
     menu.addAction("Refresh", controller.refresh)
@@ -432,21 +540,36 @@ def run(engine, *, start_hidden=False):
     pin.setChecked(controller.pinned)
     controller.pinnedChanged.connect(lambda: pin.setChecked(controller.pinned))
     menu.addSeparator()
-    menu.addAction("Quit", app.quit)
+    # An explicit quit must bypass the window's close-to-tray handler.
+    menu.addAction("Quit", lambda: app.exit(0))
     tray.setContextMenu(menu)
     tray.activated.connect(lambda reason: toggle_window() if reason == QSystemTrayIcon.Trigger else None)
-    tray_available = QSystemTrayIcon.isSystemTrayAvailable()
-    if tray_available:
-        tray.show()
-        if not controller.demo and QSystemTrayIcon.supportsMessages():
-            controller.tray = tray
-    window.setProperty("closeToTray", tray_available)
-    window.closing.connect(lambda _event: controller.save())
-    if not tray_available:
-        app.setQuitOnLastWindowClosed(True)
+    tray.show()
+    if not controller.demo and QSystemTrayIcon.supportsMessages():
+        controller.tray = tray
+    controller.settingsChanged.connect(sync_close_behavior)
+    sync_close_behavior()
     app.aboutToQuit.connect(controller.save)
-    if not start_hidden or not tray_available or controller.firstRun:
+    if not start_hidden:
         window.show()
-    result = app.exec()
-    tray.hide()
-    return result
+
+    exit_signal = None
+
+    def request_quit(signum, _frame):
+        nonlocal exit_signal
+        exit_signal = signum
+
+    def check_quit():
+        if exit_signal is not None:
+            app.exit(130 if exit_signal == signal.SIGINT else 0)
+
+    # The existing Python timer gives signal handlers a turn inside Qt's event loop.
+    controller.timer.timeout.connect(check_quit)
+    previous = {signum: signal.signal(signum, request_quit) for signum in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return app.exec()
+    finally:
+        controller.timer.stop()
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        tray.hide()

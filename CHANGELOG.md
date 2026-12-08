@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2
+
+- Show OpenRouter daily requests in the shared Plasma meter with a used-request bar, whole-percent remaining, and the 00:00 UTC reset countdown.
+- Read the real free-request quota and daily spending with an existing OpenCode or OpenRouter key. Save or remove an optional Management API key in OpenRouter settings; credits refresh immediately and stay in the system credential store.
+
+## 1.0.2
+
+- Added Google Antigravity model quotas through the native Antigravity CLI.
+- Let Plasma retain desktop widget dimensions across cache updates, appearance changes, and shell restarts.
+- Reflow provider cards to fit the widget and scroll when height is limited.
+- Simplify dashboard headings and usage rows, label stale readings directly, and move the OpenCode free-model quota limitation out of the dashboards.
+
 ## 1.0.1
 
 - Removed desktop widget framing and redesigned provider usage as compact Catppuccin cards.

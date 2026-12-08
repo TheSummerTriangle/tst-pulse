@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 
-from tst_pulse import claude, codex, opencode, http
+from tst_pulse import antigravity, claude, codex, opencode, http
 from tst_pulse.model import ProviderError, Usage, percentage, timestamp
 from tst_pulse.process import command
 
@@ -71,6 +71,36 @@ class ClaudeTests(unittest.TestCase):
             with self.assertRaises(ProviderError) as err:
                 claude.fetch({})
             self.assertEqual(err.exception.code, expected)
+
+
+class AntigravityTests(unittest.TestCase):
+    @patch.object(antigravity, "executable", return_value=("/usr/bin/agy", "On PATH"))
+    @patch.object(antigravity, "command")
+    def test_reads_model_groups_and_converts_remaining_to_used(self, run, _executable):
+        reset = "2030-01-01T12:00:00Z"
+        payload = {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.8, "reset_time": reset},
+                {"name": "Five-Hour Limit Remaining", "remaining_fraction": 0},
+                {"name": "Missing Limit Remaining", "remaining_fraction": False},
+            ]},
+            {"name": "Claude and GPT Models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 1},
+            ]},
+        ]}}}
+        run.return_value = 0, json.dumps(payload)
+        self.assertEqual(antigravity.fetch({}).windows, [
+            Usage("Weekly · Gemini Models", 20, timestamp(reset)),
+            Usage("Five-Hour · Gemini Models", 100, None),
+            Usage("Weekly · Claude and GPT Models", 0, None),
+        ])
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/agy", "usage", "--json"])
+
+    def test_missing_quota_fails_without_fabricating_a_reading(self):
+        payload = {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": []}}}
+        with self.assertRaises(ProviderError) as err:
+            antigravity.parse_usage(payload)
+        self.assertEqual(err.exception.code, "quota_unavailable")
 
 
 class GoTests(unittest.TestCase):

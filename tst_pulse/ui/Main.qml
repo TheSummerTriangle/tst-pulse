@@ -24,6 +24,7 @@ ApplicationWindow {
     flags: Qt.Window | (pulse.pinned ? Qt.WindowStaysOnTopHint : 0)
     property bool closeToTray: false
     onClosing: function(event) {
+        pulse.save()
         if (closeToTray) {
             event.accepted = false
             hide()
@@ -73,21 +74,21 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     header: Rectangle {
-        height: window.fullHeading ? (window.compact ? 64 : 75) : 43
+        height: window.fullHeading ? 50 : 40
         color: window.mantle
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: window.border }
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: window.compact ? 14 : 20
-            anchors.rightMargin: window.compact ? 14 : 20
+            anchors.leftMargin: 10
+            anchors.rightMargin: 10
             spacing: window.compact ? 6 : 10
             Image {
                 visible: window.fullHeading
                 source: "tst-pulse.svg"
                 sourceSize.width: 96
                 sourceSize.height: 96
-                Layout.preferredWidth: window.compact ? 40 : 46
-                Layout.preferredHeight: window.compact ? 40 : 46
+                Layout.preferredWidth: 30
+                Layout.preferredHeight: 30
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -98,13 +99,13 @@ ApplicationWindow {
                     elide: Text.ElideRight
                     text: "TST Pulse"
                     color: window.ink
-                    font.pixelSize: window.fullHeading ? (window.compact ? 20 : 25) : 15
+                    font.pixelSize: window.fullHeading ? 18 : 15
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.7
                 }
             }
             ActionButton {
-                text: pulse.options.paused ? "Paused" : (window.compact ? "↻" : "↻ Refresh")
+                text: pulse.options.paused ? "Resume" : "Refresh"
                 Accessible.name: pulse.options.paused ? "Resume monitoring" : "Refresh usage"
                 onClicked: pulse.options.paused ? pulse.toggleOption("paused") : pulse.refresh()
             }
@@ -112,6 +113,8 @@ ApplicationWindow {
                 text: "◉"
                 active: pulse.options.privacy
                 Accessible.name: "Toggle privacy"
+                ToolTip.visible: hovered
+                ToolTip.text: "Hide account and plan labels"
                 onClicked: pulse.toggleOption("privacy")
             }
             ActionButton {
@@ -124,11 +127,15 @@ ApplicationWindow {
             ActionButton {
                 text: "▤"
                 Accessible.name: "Usage history"
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
                 onClicked: history.open()
             }
             ActionButton {
                 text: "⚙"
                 Accessible.name: "Settings"
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
                 onClicked: settings.open()
             }
         }
@@ -136,7 +143,7 @@ ApplicationWindow {
 
     footer: Rectangle {
         color: window.mantle
-        height: 38
+        height: 28
         Rectangle { width: parent.width; height: 1; color: window.border }
         RowLayout {
             anchors.fill: parent
@@ -144,7 +151,7 @@ ApplicationWindow {
             anchors.rightMargin: window.compact ? 14 : 20
             spacing: 10
             Text {
-                text: (pulse.demo ? "DEMO  ·  " : "") + "Updated " + pulse.updated
+                text: pulse.demo ? "Demo data" : pulse.updated === "—" ? "" : "Updated " + pulse.updated
                 color: pulse.demo ? window.blue : window.muted
                 font.pixelSize: 11
             }
@@ -168,13 +175,13 @@ ApplicationWindow {
 
         ColumnLayout {
             width: scroll.availableWidth
-            spacing: pulse.options.comfortable ? 14 : 10
+            spacing: pulse.options.comfortable ? 12 : 7
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
-                Layout.topMargin: 10
-                visible: pulse.providers.length > 0
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.topMargin: 7
+                visible: text.length > 0 && (pulse.providers.length > 0 || pulse.options.paused)
                 text: pulse.options.paused ? "Monitoring paused" : pulse.recommendation
                 wrapMode: Text.Wrap
                 color: window.blue
@@ -205,9 +212,9 @@ ApplicationWindow {
                     required property int index
                     readonly property var provider: pulse.providers[index]
                     Layout.fillWidth: true
-                    Layout.leftMargin: window.compact ? 12 : 18
-                    Layout.rightMargin: window.compact ? 12 : 18
-                    implicitHeight: cardContent.implicitHeight + 24
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
+                    implicitHeight: cardContent.implicitHeight + 16
                     color: window.mantle
                     border.color: window.border
                     radius: 11
@@ -217,55 +224,38 @@ ApplicationWindow {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: 6
+                        anchors.margins: 8
+                        spacing: 4
 
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            Rectangle {
-                                Layout.preferredWidth: 4
-                                Layout.preferredHeight: 19
-                                radius: 2
-                                color: card.provider.accent
-                            }
                             Text {
                                 Layout.fillWidth: true
                                 text: card.provider.name
                                 elide: Text.ElideRight
                                 color: window.ink
-                                font.pixelSize: 16
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
                             }
-                            RowLayout {
-                                spacing: 6
-                                Rectangle {
-                                    Layout.preferredWidth: 6
-                                    Layout.preferredHeight: 6
-                                    radius: 3
-                                    color: card.provider.tone
-                                }
-                                Text {
-                                    text: card.provider.status + " · " + card.provider.health
-                                    color: card.provider.tone
-                                    font.pixelSize: 11
-                                }
+                            Text {
+                                text: card.provider.status
+                                color: card.provider.tone
+                                font.pixelSize: 11
+                                HoverHandler { id: connectionHover }
+                                ToolTip.visible: connectionHover.hovered && !!card.provider.connection_detail
+                                ToolTip.text: card.provider.connection_detail || ""
                             }
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 12
-                            Layout.bottomMargin: 3
-                            visible: text.length > 0
-                            text: [card.provider.account, typeof card.provider.price === "number" ? "$" + card.provider.price + "/mo" : "",
-                                   card.provider.verification !== "live verified" ? card.provider.verification : ""].filter(Boolean).join("  ·  ")
+                            visible: !!card.provider.account
+                            text: card.provider.account || ""
                             color: window.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight
                         }
-
-                        Rectangle { Layout.fillWidth: true; height: 1; color: window.border }
 
                         Repeater {
                             model: card.provider.windows.length
@@ -273,18 +263,26 @@ ApplicationWindow {
                                 id: meter
                                 required property int index
                                 readonly property var usage: card.provider.windows[index]
+                                objectName: "desktopUsageMeter"
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.max(nameLabel.implicitHeight + 2, pulse.options.comfortable ? 24 : 19)
+                                Layout.preferredHeight: Math.max(nameLabel.implicitHeight + 2, pulse.options.comfortable ? 24 : 17)
                                 spacing: window.compact ? 6 : 10
+                                HoverHandler { id: usageHover }
+                                ToolTip.visible: usageHover.hovered && !!meter.usage.detail
+                                ToolTip.text: meter.usage.detail || ""
                                 Text {
                                     id: nameLabel
                                     Layout.preferredWidth: window.compact ? 90 : 128
-                                    text: meter.usage.name + (meter.usage.freshness === "stale" ? " *" : "") + (meter.usage.estimate ? " · est. " + meter.usage.estimate : "")
+                                    text: meter.usage.name + (meter.usage.freshness === "stale" ? " (stale)" : "")
+                                          + (card.provider.id !== "codex" && meter.usage.estimate
+                                             ? " (est. " + meter.usage.estimate + ")" : "")
                                     color: window.ink
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 11
+                                    Accessible.name: text + (meter.usage.detail ? ", " + meter.usage.detail : "")
                                 }
                                 Rectangle {
+                                    objectName: "desktopUsageTrack"
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 20
                                     height: 5
@@ -293,22 +291,27 @@ ApplicationWindow {
                                     Rectangle {
                                         width: parent.width * (typeof meter.usage.fill === "number" ? meter.usage.fill / 100 : 0)
                                         height: parent.height
-                                        radius: parent.radius
+                                        radius: Math.min(parent.radius, width / 2)
                                         color: meter.usage.color
                                     }
                                 }
                                 Text {
-                                    Layout.preferredWidth: pulse.options.remaining ? 72 : 45
+                                    objectName: "desktopUsageValue"
+                                    Layout.leftMargin: 4
+                                    Layout.minimumWidth: implicitWidth
+                                    Layout.preferredWidth: meter.usage.shows_remaining ? 34 : (pulse.options.remaining ? 72 : 45)
                                     horizontalAlignment: Text.AlignRight
                                     text: meter.usage.display
                                     color: typeof meter.usage.used === "number" ? meter.usage.color : window.muted
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
+                                    Accessible.name: meter.usage.shows_remaining && typeof meter.usage.used === "number"
+                                                     ? text + " remaining" : text
                                 }
                                 Text {
                                     Layout.preferredWidth: 69
                                     horizontalAlignment: Text.AlignRight
-                                    text: meter.usage.countdown
+                                    text: meter.usage.countdown === "—" ? "" : meter.usage.countdown
                                     color: window.muted
                                     font.pixelSize: 11
                                 }
@@ -322,7 +325,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Text {
                                     Layout.fillWidth: true
-                                    text: modelData.name + (modelData.freshness === "stale" ? " *" : "")
+                                    text: modelData.name + (modelData.freshness === "stale" ? " (stale)" : "")
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 11
                                     color: window.ink
@@ -337,19 +340,9 @@ ApplicationWindow {
 
                         Text {
                             Layout.fillWidth: true
-                            visible: card.provider.unavailable_metrics.length > 0
-                            text: card.provider.unavailable_metrics.join(", ") + " · unavailable"
-                            color: window.muted
-                            font.pixelSize: 10
-                            wrapMode: Text.Wrap
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
                             visible: text.length > 0
-                            text: card.provider.error || (card.provider.windows.concat(card.provider.metrics)
-                                                          .some(row => row.freshness === "stale") ? "* Last known usage" : "")
-                            color: card.provider.error ? pulse.colors.red : pulse.colors.yellow
+                            text: card.provider.error || ""
+                            color: pulse.colors.red
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
                         }
@@ -447,6 +440,7 @@ ApplicationWindow {
                             delegate: Rectangle {
                                 id: providerCard
                                 required property var modelData
+                                property string managementStatus: ""
                                 Layout.fillWidth: true
                                 height: controls.implicitHeight + 16
                                 radius: 8
@@ -473,6 +467,62 @@ ApplicationWindow {
                                         text: providerCard.modelData.auth + " · " + providerCard.modelData.transport
                                               + (providerCard.modelData.verification !== "live verified"
                                                  ? " · " + providerCard.modelData.verification : "")
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: providerCard.modelData.unavailable_metrics.map(name => name + " unavailable").join("\n")
+                                        visible: text.length > 0
+                                        color: window.muted
+                                        font.pixelSize: 10
+                                        wrapMode: Text.Wrap
+                                    }
+                                    ColumnLayout {
+                                        visible: providerCard.modelData.id.split(":")[0] === "openrouter"
+                                        Layout.fillWidth: true
+                                        spacing: 5
+                                        TextField {
+                                            id: managementKey
+                                            objectName: "managementKeyField"
+                                            Layout.fillWidth: true
+                                            placeholderText: "Management API Key"
+                                            echoMode: TextInput.Password
+                                            selectByMouse: true
+                                            Accessible.name: "OpenRouter Management API Key"
+                                        }
+                                        RowLayout {
+                                            spacing: 4
+                                            ActionButton {
+                                                objectName: "managementKeySave"
+                                                text: "Save"
+                                                enabled: managementKey.text.length > 0
+                                                onClicked: {
+                                                    providerCard.managementStatus = pulse.saveManagementKey(
+                                                        providerCard.modelData.id, managementKey.text)
+                                                    managementKey.text = ""
+                                                }
+                                            }
+                                            ActionButton {
+                                                objectName: "managementKeyRemove"
+                                                text: "Remove"
+                                                onClicked: providerCard.managementStatus = pulse.removeManagementKey(
+                                                    providerCard.modelData.id)
+                                            }
+                                            ActionButton {
+                                                objectName: "managementKeyTest"
+                                                text: "Test Connection"
+                                                onClicked: providerCard.managementStatus = pulse.testManagementKey(
+                                                    providerCard.modelData.id, managementKey.text)
+                                            }
+                                        }
+                                        Text {
+                                            objectName: "managementKeyStatus"
+                                            Layout.fillWidth: true
+                                            visible: providerCard.managementStatus.length > 0
+                                            text: providerCard.managementStatus
+                                            color: window.muted
+                                            font.pixelSize: 10
+                                            wrapMode: Text.Wrap
+                                        }
                                     }
                                     Flow {
                                         Layout.fillWidth: true
@@ -556,7 +606,8 @@ ApplicationWindow {
                         model: [
                             ["Privacy mode", "privacy"], ["Pause monitoring", "paused"],
                             ["Show remaining percentage", "remaining"], ["Show absolute reset times", "absolute_reset"],
-                            ["Comfortable spacing", "comfortable"], ["Start on login", "autostart"]
+                            ["Comfortable spacing", "comfortable"], ["Start in tray on login", "autostart"],
+                            ["Keep monitoring after close", "background_monitoring"]
                         ]
                         delegate: CheckBox {
                             required property var modelData

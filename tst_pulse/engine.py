@@ -4,9 +4,10 @@ import sqlite3
 import time
 
 from . import storage
+from .additional import OPENROUTER_ALLOWANCE, OPENROUTER_FREE_WINDOW, OPENROUTER_SPEND
 from .history import History, history_path, retention
 from .model import METRIC_KINDS, UNITS, ProviderError, amount, countdown, metric_text, percentage, timestamp
-from .providers import DEFAULTS, PROVIDERS, changed_providers, configured, definition, identity, valid_id
+from .providers import DEFAULTS, PROVIDERS, changed_providers, definition, enabled_providers, identity, valid_id
 from .intelligence import assess, forecast, recommend
 from .theme import meter_tone, palette
 
@@ -21,6 +22,8 @@ def iso(value):
 
 def due(state, manual, key="codex"):
     attempted = timestamp(state.get("attempted_at")) or 0
+    if identity(key) == "openrouter" and state.get("error_code") == "not_authenticated":
+        return 0
     if attempted > time.time() + 60 and state.get("error_code") != "rate_limited":
         return 0
     if state.get("error_code"):
@@ -34,7 +37,7 @@ def measurements(state, section):
     return {name: row for name, row in data.items() if isinstance(row, dict)} if isinstance(data, dict) else {}
 
 
-def refresh_provider(key, root, manual, settings, history=None, config=None):
+def refresh_provider(key, root, manual, settings, history=None, config=None, force=False):
     path = root / f"{key}.json"
     provider = definition(key)
     with storage.lock(root / f"{key}.lock", blocking=False) as acquired:
@@ -42,12 +45,12 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             return
         if config is not None:
             settings = storage.read(config)
-            if not any(row["id"] == key and row["enabled"] for row in configured(settings)):
+            if key not in enabled_providers(settings):
                 return
         state = storage.read(path)
         if settings.get("paused") or (key == "claude" and not settings.get("claude_native_private")):
             return
-        if time.time() < due(state, manual, key):
+        if not force and time.time() < due(state, manual, key):
             return
         attempted_at = time.time()
         try:
@@ -74,13 +77,18 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             old_metrics = measurements(state, "metrics")
             for row in snapshot.metrics:
                 saved = old_metrics.get(row.name, {})
-                if row.value is None and saved.get("unit") == row.unit and amount(saved.get("value")) is not None:
+                if (row.value is None and saved.get("unit") == row.unit
+                        and amount(saved.get("value"), signed=row.kind == "balance") is not None):
                     metrics[row.name] = saved
                 else:
                     metrics[row.name] = {
                         "value": row.value, "unit": row.unit, "kind": row.kind, "reset_at": row.reset_at,
                         "updated_at": now if row.value is not None else None,
                     }
+                    for field in ("consumed", "capacity"):
+                        value = getattr(row, field)
+                        if value is not None:
+                            metrics[row.name][field] = value
             state = {"version": STATE_VERSION, "attempted_at": attempted_at, "updated_at": now, "windows": windows,
                      "metrics": metrics, "account": snapshot.account, "available": snapshot.available,
                      "reported": [row.name for row in snapshot.windows if row.used is not None]
@@ -88,7 +96,7 @@ def refresh_provider(key, root, manual, settings, history=None, config=None):
             storage.write(path, state)
             if history:
                 policy = storage.read(config) if config is not None else settings
-                if not any(row["id"] == key and row["enabled"] for row in configured(policy)):
+                if key not in enabled_providers(policy):
                     return
                 try:
                     history.record(key, snapshot, now, retention(policy), policy.get("notifications", True) is True)
@@ -155,16 +163,19 @@ def provider_view(key, state, now, price, *, demo=False, refreshing=False, color
 
     metrics = []
     data = measurements(state, "metrics")
+    if identity(key) == "openrouter":
+        data = {name: row for name, row in data.items() if name in (OPENROUTER_ALLOWANCE, OPENROUTER_SPEND)}
     if not data:
         data = {name: {"unit": unit, "kind": kind} for name, unit, kind in provider.metrics}
     for name, row in data.items():
         unit, kind = row.get("unit"), row.get("kind")
         if unit not in UNITS or kind not in METRIC_KINDS:
             continue
-        value = amount(row.get("value"))
+        value = amount(row.get("value"), signed=kind == "balance")
         display = fields(name, row, value)
         metrics.append(display | {"value": value, "unit": unit, "kind": kind, "display": metric_text(value, unit),
-                                  "color": colors["yellow" if display["freshness"] == "stale" else "blue"]})
+                                  "color": colors["yellow" if display["freshness"] == "stale" else "blue"]}
+                       | {field: amount(row[field]) for field in ("consumed", "capacity") if field in row})
 
     freshness = "demo" if demo else next(
         (level for level in ("live", "stale") if any(row["freshness"] == level for row in windows + metrics)), "unavailable"
@@ -235,7 +246,7 @@ class Engine:
         self.reload()
 
     def enabled(self):
-        return [row["id"] for row in configured(self.settings) if row["enabled"]]
+        return enabled_providers(self.settings)
 
     def clear_cache(self):
         if self.demo:
@@ -304,6 +315,21 @@ class Engine:
                 started = True
         return started
 
+    def refresh_key(self, key, *, manual=True, force=False):
+        if self.demo:
+            return False
+        self.reload()
+        self.collect()
+        if key not in self.enabled() or key in self.pending:
+            return False
+        if not force and time.time() < due(self.state(key), manual, key):
+            return False
+        self.pending[key] = self.workers.submit(
+            refresh_provider, key, self.root, manual, self.settings, self.history, self.config, force
+        )
+        self.next_check[key] = time.time() + 2
+        return True
+
     def wait(self):
         wait(tuple(self.pending.values()))
         self.collect()
@@ -338,15 +364,24 @@ class Engine:
             budgets = self.settings.get("budgets")
             budget = budgets.get(key) if isinstance(budgets, dict) else None
             view["health"], view["reason"] = assess(view, now, budget)
+            if forecasts:
+                self.add_forecasts(view, state, now)
             for row in view["windows"]:
                 reset = row["reset_at"]
                 if reset and self.settings.get("absolute_reset") and not self.demo:
                     row["countdown"] = datetime.fromisoformat(reset).astimezone().strftime("%m/%d %H:%M")
                 row["fill"] = row["remaining"] if self.settings.get("remaining") else row["used"]
-                if self.settings.get("remaining") and row["remaining"] is not None:
-                    row["display"] = f'{row["remaining"]:g}% left'
-            if forecasts:
-                self.add_forecasts(view, state, now)
+                if identity(key) == "openrouter" and row["name"] == OPENROUTER_FREE_WINDOW:
+                    row["fill"] = row["used"]
+                    if row["remaining"] is not None:
+                        row["display"] = f'{row["remaining"]:.0f}% left'
+                elif self.settings.get("remaining") and row["remaining"] is not None:
+                    percent_format = ".0f" if key == "antigravity" else "g"
+                    row["display"] = f'{row["remaining"]:{percent_format}}% left'
+                elif key == "antigravity" and row["used"] is not None:
+                    row["display"] = f'{row["used"]:.0f}%'
+                if key == "antigravity" and row["name"].startswith("Weekly · "):
+                    row["name"] = "Weekly"
             views.append(view)
         return views
 

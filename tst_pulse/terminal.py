@@ -7,7 +7,6 @@ import tty
 from rich.console import Console, Group
 from rich.constrain import Constrain
 from rich.live import Live
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
@@ -22,10 +21,10 @@ def dashboard(views, width, *, demo=False, interactive=False, notice="", colors=
     compact = width < 48
     bar_width = 8 if width < 45 else min(30, max(10, width - 42))
     blue, ink, muted = (colors[name] for name in ("blue", "text", "muted"))
-    title = Text.assemble(("✦  ", blue), ("TST Pulse", f"bold {ink}"), ("  ·  DEMO" if demo else "", blue))
-    panels = [title]
+    title = Text.assemble(("TST Pulse", f"bold {ink}"), ("  Demo data" if demo else "", blue))
+    sections = [title]
     if recommendation:
-        panels.append(Text(recommendation, muted))
+        sections.append(Text(recommendation, muted))
     for view in views:
         status, tone = label(view, colors)
         caption = Text.assemble((view["name"], f'bold {view["accent"]}'), (f"  {status}", tone))
@@ -40,55 +39,45 @@ def dashboard(views, width, *, demo=False, interactive=False, notice="", colors=
             filled = round(bar_width * used / 100) if used is not None else 0
             bar = Text("━" * filled, window["color"]) + Text("━" * (bar_width - filled), colors["surface"])
             value = window["display"]
-            name = window["name"] + (" *" if window["freshness"] == "stale" else "")
+            name = window["name"] + (" (stale)" if window["freshness"] == "stale" else "")
             if window.get("estimate"):
-                name += " · est. " + window["estimate"]
+                name += " (est. " + window["estimate"] + ")"
+            reset = "" if window["countdown"] == "—" else window["countdown"]
             if width < 36:
-                cells.add_row(Text(name), value, window["countdown"])
-                cells.add_row(bar, "", "")
+                cells.add_row(Text(name), value, reset)
+                if used is not None:
+                    cells.add_row(bar, "", "")
             else:
-                cells.add_row(Text(name), bar, value, window["countdown"])
-        details = [view["health"]]
+                cells.add_row(Text(name), bar if used is not None else "", value, reset)
+        sections.extend((Text(), caption))
         if view["account"]:
-            details.append(view["account"])
-        if view["price"] is not None:
-            details.append(f'${view["price"]:g}/mo')
-        if view["verification"] != "live verified":
-            details.append(view["verification"])
-        body = [Text("  ·  ".join(details), muted)] if details else []
+            sections.append(Text(view["account"], muted))
         if view["windows"]:
-            body.append(cells)
+            sections.append(cells)
         if view["metrics"]:
             metrics = Table.grid(expand=True, padding=(0, 1))
             metrics.add_column(ratio=1, style=ink)
             metrics.add_column(justify="right", no_wrap=True)
             for row in view["metrics"]:
-                name = row["name"] + (" *" if row["freshness"] == "stale" else "")
+                name = row["name"] + (" (stale)" if row["freshness"] == "stale" else "")
                 metrics.add_row(Text(name), Text(row["display"], row["color"]))
-            body.append(metrics)
-        for name in view["unavailable_metrics"]:
-            body.append(Text(name + " · unavailable", muted))
+            sections.append(metrics)
         if view["error"]:
-            body.append(Text(view["error"], colors["red"]))
-        panels.append(Panel(Group(*body), title=caption, title_align="left", style=f'{ink} on {colors["base"]}',
-                            border_style=colors["surface"], padding=(0, 0 if compact else 1)))
+            sections.append(Text(view["error"], colors["red"]))
     if not views:
-        panels.append(Text("No enabled providers. Use --providers to list available integrations.", muted))
-    if demo:
-        updated = "12:00 UTC"
-    else:
+        sections.append(Text("No enabled providers. Use --providers to list available integrations.", muted))
+    footer = [f"${subscription_total(views):g}/mo subscriptions"] if views else []
+    if not demo:
         updated = latest_update(views)
-    footer = f"Updated {updated}  ·  ${subscription_total(views):g}/mo"
-    if not compact:
-        footer += " subscriptions"
-    if any(row["freshness"] == "stale" for view in views for row in view["windows"] + view["metrics"]):
-        footer += "  ·  * last known"
-    if interactive:
-        footer += ("\nr refresh   p pause   q quit" if compact else "  ·  r refresh  p pause  q quit")
+        if updated != "—":
+            footer.insert(0, f"Updated {updated}")
     if notice:
-        footer += f"  ·  {notice}"
-    panels.append(Text(footer, muted))
-    return Constrain(Group(*panels), width)
+        footer.append(notice)
+    if interactive:
+        footer.append("r refresh   p pause   q quit")
+    if footer:
+        sections.extend((Text(), Text(("\n" if compact else "    ").join(footer), muted)))
+    return Constrain(Group(*sections), width)
 
 
 def show(engine, interactive=False):
@@ -149,7 +138,7 @@ def show_history(engine, days):
     console = Console()
     colors = palette(engine.settings)
     period = {1: "24 hours", 7: "Seven days", 30: "Thirty days"}[days]
-    console.print(Text(f"TST Pulse · {period}" + (" · DEMO" if engine.demo else ""), colors["blue"]))
+    console.print(Text(f"TST Pulse usage history ({period.lower()})" + ("  Demo data" if engine.demo else ""), colors["blue"]))
     if engine.demo:
         console.print("Demo snapshots are excluded from history.")
         return

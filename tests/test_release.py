@@ -1,17 +1,22 @@
 import io
+from datetime import datetime, timezone
+from email.message import Message
 import os
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import pexpect
 
 from tst_pulse import additional, claude, http, opencode, storage
-from tst_pulse.engine import DEMO_NOW, Engine, subscription_total
+from tst_pulse.engine import DEMO_NOW, Engine, due, subscription_total
 from tst_pulse.history import History
 from tst_pulse.model import Metric, ProviderError, Snapshot, Usage
+from tst_pulse.presentation import export
 from tst_pulse.process import child_env
 from tst_pulse.providers import configured
 from tst_pulse.theme import PALETTES
@@ -90,19 +95,160 @@ class ProviderManagement(IsolatedTest):
 
 
 class AdditionalTests(IsolatedTest):
-    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "synthetic-value", "OPENROUTER_MANAGEMENT_KEY": "synthetic-value"})
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "regular-fixture", "OPENROUTER_MANAGEMENT_KEY": "management-fixture"})
     @patch.object(http, "get")
-    def test_openrouter_separates_budget_spending_and_credits(self, request):
-        request.return_value = {"data": {"usage_monthly": 12.32, "limit_remaining": 8, "label": "omit this label"}}
+    def test_openrouter_separates_requests_spending_and_credits(self, request):
+        request.return_value = {"data": {
+            "free_model_daily_requests": {"limit": 73, "remaining": 49, "used": 24},
+            "usage_daily": 0, "usage_monthly": 12.32, "limit": 20, "limit_remaining": 8, "label": "omit this label",
+        }}
         result = additional.openrouter({})
-        self.assertEqual(result.metrics, (Metric("Monthly key usage", 12.32, "usd", "spend"),
-                                          Metric("Key budget left", 8, "usd", "budget")))
+        self.assertEqual(result.metrics, (Metric("Daily free allowance", 73, "requests", "count", consumed=24),
+                                          Metric("Daily key spending", 0, "usd", "spend")))
+        self.assertAlmostEqual(result.windows[0].used, 100 * 24 / 73)
+        self.assertIsNotNone(result.windows[0].reset_at)
         self.assertNotIn("omit this label", repr(result))
-        self.assertEqual(request.call_args.args[0], additional.OPENROUTER_KEY)
-        request.return_value = {"data": {"total_credits": 20, "total_usage": 1.25}}
+        self.assertEqual(request.call_args.args[:2], (additional.OPENROUTER_KEY, "regular-fixture"))
+        request.return_value = {"data": {"total_credits": 20, "total_usage": 21.25}}
         result = additional.openrouter_credits({})
-        self.assertEqual(result.metrics[0], Metric("Credits available", 18.75, "usd", "balance"))
-        self.assertEqual(request.call_args.args[0], additional.OPENROUTER_CREDITS)
+        self.assertEqual(result.metrics[0], Metric("Credits available", -1.25, "usd", "balance",
+                                                   consumed=21.25, capacity=20))
+        self.assertEqual(request.call_args.args[:2], (additional.OPENROUTER_CREDITS, "management-fixture"))
+
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture", "OPENROUTER_MANAGEMENT_KEY": ""})
+    @patch.object(http, "get")
+    def test_openrouter_missing_zero_and_partial_quota(self, request):
+        request.return_value = {"data": {"usage_daily": 1.2, "limit": 50, "limit_remaining": 30, "usage": 20}}
+        result = additional.openrouter({})
+        self.assertIsNone(result.windows[0].used)
+        self.assertIsNone(result.metrics[0].value)
+        self.assertEqual(result.metrics[1].value, 1.2)
+        request.return_value = {"data": {"free_model_daily_requests": {"limit": 0, "remaining": 0, "used": 0}}}
+        result = additional.openrouter({})
+        self.assertIsNone(result.windows[0].used)
+        self.assertEqual([row.value for row in result.metrics], [0])
+        request.return_value = {"data": {"free_model_daily_requests": {"limit": 80, "used": 20}}}
+        self.assertEqual(additional.openrouter({}).windows[0].used, 25)
+        request.return_value = {"data": {"free_model_daily_requests": {"limit": 80, "used": 20, "remaining": 40}}}
+        self.assertEqual(additional.openrouter({}).windows[0].used, 25)
+
+    def test_openrouter_retries_legacy_missing_key_after_upgrade(self):
+        self.assertEqual(due({"error_code": "not_authenticated", "retry_at": DEMO_NOW + 3600},
+                             False, "openrouter"), 0)
+
+    def test_openrouter_daily_reset_uses_next_utc_midnight(self):
+        self.assertEqual(additional.next_utc_midnight(datetime(2030, 1, 1, 23, 59, tzinfo=timezone.utc)),
+                         datetime(2030, 1, 2, tzinfo=timezone.utc))
+        self.assertEqual(additional.next_utc_midnight(datetime(2030, 1, 2, tzinfo=timezone.utc)),
+                         datetime(2030, 1, 3, tzinfo=timezone.utc))
+
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "", "OPENROUTER_API_KEY_WORK": "", "OPENCODE_DB": ""})
+    def test_openrouter_discovers_opencode_credential(self):
+        directory = storage.xdg("XDG_DATA_HOME", "~/.local/share") / "opencode"
+        storage.write(directory / "auth.json", {"openrouter": {"type": "api", "key": "legacy-fixture"}})
+        self.assertEqual(additional.openrouter_key({}), "legacy-fixture")
+        with sqlite3.connect(directory / "opencode.db") as db:
+            db.execute("CREATE TABLE credential (id, integration_id, value, active, time_created)")
+            db.executemany("INSERT INTO credential VALUES (?, ?, ?, ?, ?)", [
+                ("1", "openrouter", '{"type":"key","key":"active-fixture"}', 1, 1),
+                ("2", "openrouter", '{"type":"key","key":"newer-fixture"}', 0, 2),
+                ("3", "other-provider", '{"type":"key","key":"other-fixture"}', 1, 3),
+            ])
+        self.assertEqual(additional.openrouter_key({}), "active-fixture")
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "explicit-fixture"}):
+            self.assertEqual(additional.openrouter_key({}), "explicit-fixture")
+        with self.assertRaises(ProviderError) as error:
+            additional.openrouter_key({"_account_alias": "work"})
+        self.assertEqual(error.exception.code, "missing_credentials")
+
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "synthetic-secret"})
+    def test_openrouter_classifies_redacted_http_failures(self):
+        headers = Message()
+        headers["Retry-After"] = "60"
+        for status, expected in ((401, "invalid_credentials"), (403, "forbidden"), (429, "rate_limited"),
+                                 (503, "api_error"), (None, "network_error")):
+            with self.subTest(status=status), patch("urllib.request.build_opener") as opener:
+                opener.return_value.open.side_effect = (
+                    HTTPError(additional.OPENROUTER_KEY, status, "synthetic-secret", headers,
+                              io.BytesIO(b"synthetic-secret")) if status else URLError("synthetic-secret")
+                )
+                with self.assertRaises(ProviderError) as error:
+                    additional.openrouter({})
+                self.assertEqual(error.exception.code, expected)
+                self.assertNotIn("synthetic-secret", str(error.exception))
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(request.get_method(), "GET")
+                self.assertEqual(request.full_url, additional.OPENROUTER_KEY)
+                if status == 429:
+                    self.assertEqual(error.exception.retry_after, 60)
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "invalid\nsecret"}):
+            with self.assertRaises(ProviderError) as error:
+                additional.openrouter({})
+            self.assertEqual(error.exception.code, "invalid_credentials")
+            self.assertNotIn("secret", str(error.exception))
+
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "regular-fixture", "OPENROUTER_MANAGEMENT_KEY": ""})
+    @patch.object(http, "get")
+    def test_openrouter_widget_refresh_with_optional_credits_failure(self, request):
+        def response(url, key, _provider, **_options):
+            if url == additional.OPENROUTER_CREDITS:
+                self.assertEqual(key, "management-fixture")
+                raise ProviderError("forbidden", "Management key permissions required.")
+            self.assertEqual(key, "regular-fixture")
+            return {"data": {"free_model_daily_requests": {"limit": 73, "remaining": 49, "used": 24},
+                             "label": "regular-fixture", "usage_daily": 0.21}}
+
+        request.side_effect = response
+        storage.update_config(providers=[{"id": "openrouter", "enabled": True}])
+        engine = Engine()
+        self.addCleanup(engine.close)
+        self.assertEqual(engine.enabled(), ["openrouter"])
+        with patch.dict(os.environ, {"OPENROUTER_MANAGEMENT_KEY": "management-fixture"}):
+            self.assertEqual(engine.enabled(), ["openrouter", "router-credits"])
+            engine.refresh()
+            engine.wait()
+            regular, = export(engine)["providers"]
+            self.assertEqual(regular["freshness"], "live")
+            quota, = regular["rows"]
+            self.assertEqual((quota["name"], quota["display"]), ("Daily", "67%"))
+            self.assertEqual(quota["detail"], "24 req used of 73 req\nDaily key spending $0.21")
+            self.assertAlmostEqual(quota["fill"], 100 * 24 / 73)
+            self.assertEqual(regular["connection_detail"], "Credits: Insufficient OpenRouter key permissions")
+            self.assertNotIn("fixture", repr(export(engine)))
+            self.assertNotIn("regular-fixture", repr(export(engine, diagnostics=True)))
+            self.assertNotIn("regular-fixture", (storage.cache_path() / "openrouter.json").read_text())
+            engine.change_provider("disable", "openrouter")
+            self.assertEqual(engine.enabled(), [])
+            engine.change_provider("enable", "openrouter")
+            engine.change_provider("disable", "router-credits")
+            self.assertEqual(engine.enabled(), ["openrouter"])
+
+    @patch.dict(os.environ, {"OPENROUTER_API_KEY": "regular-fixture", "OPENROUTER_MANAGEMENT_KEY": "management-fixture"})
+    @patch.object(http, "get")
+    def test_openrouter_widget_combines_authenticated_credits_with_daily_quota(self, request):
+        for purchased, used, display, fill in ((100, 43.6, "56%", 43.6), (100, 112, "0%", 100),
+                                                (0, 0, "—", None), (None, 2, None, None)):
+            with self.subTest(purchased=purchased, used=used):
+                root = self.root / str(purchased) / str(used)
+                request.side_effect = lambda url, *_args, **_kwargs: {"data": (
+                    {"total_credits": purchased, "total_usage": used} if url == additional.OPENROUTER_CREDITS
+                    else {"free_model_daily_requests": {"limit": 80, "used": 20}})}
+                storage.update_config(providers=[{"id": "openrouter", "enabled": True}], remaining=True)
+                engine = Engine(root=root)
+                try:
+                    engine.refresh()
+                    engine.wait()
+                    card, = export(engine)["providers"]
+                finally:
+                    engine.close()
+                daily = card["rows"][0]
+                self.assertEqual((daily["name"], daily["fill"], daily["display"]), ("Daily", 25, "75%"))
+                if display is None:
+                    self.assertEqual(len(card["rows"]), 1)
+                else:
+                    credit = card["rows"][1]
+                    self.assertEqual((credit["name"], credit["fill"], credit["display"]), ("Credits", fill, display))
+                    self.assertIn("Credit balance", credit["detail"])
 
     @patch.dict(os.environ, {"TST_PULSE_COPILOT_TOKEN": "synthetic-value"})
     @patch.object(http, "get")
