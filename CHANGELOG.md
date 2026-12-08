@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.4
+
+- Show the OpenRouter dollar credit balance inline with the Credits progress bar and whole-number percentage, right-aligned beneath the daily reset countdown.
+- Size the countdown column for both reset times and balances so progress bars and percentage columns stay aligned across providers.
+- Save an optional OpenRouter Management API key in the system credential store and refresh Credits immediately after saving or removing it.
+
 ## 1.1.2
 
 - Show OpenRouter daily requests in the shared Plasma meter with a used-request bar, whole-percent remaining, and the 00:00 UTC reset countdown.
